@@ -9,7 +9,7 @@
 //! stable while the checks finish; the owner card doesn't animate.
 use crate::assets::*;
 
-use crate::gfx::{text4_width, Align, Gfx, BG, LINE, RED, SUB, TEXT};
+use crate::gfx::{Align, Gfx, BG, LINE, RED, SUB, TEXT};
 use crate::panel::Panel;
 use crate::theme::{ink_on, map, map_bg};
 use crate::text::Buf;
