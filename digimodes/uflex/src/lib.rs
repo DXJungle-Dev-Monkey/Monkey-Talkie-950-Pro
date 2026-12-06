@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn flex_bch_round_trip_uses_pocsag_primitive() {
-        for info in [0x1, 0x20_000, 0x1F_FFFF, 0xA5_551] {
+        for info in [0x1u32, 0x20_000, 0x1F_FFFF, 0xA5_551] {
             let pocsag_data = info.reverse_bits() >> 11;
             let flex_word = upocsag::bch::encode(pocsag_data).reverse_bits();
             assert_eq!(decode_word(flex_word).map(|v| v.0), Some(info));
