@@ -7,11 +7,11 @@
 **DX Jungle-firmware voor de Radtel RT-950 Pro en Bajeton BJ-9000.**  
 Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [FerriteFW](https://github.com/FerriteFW/ferrite).
 
-> **Status:** de fork is net gestart. De code is op dit moment nog de Ferrite-basis. De DX Jungle-aanpassingen en P2000-ondersteuning zijn nog in ontwikkeling. Installeer deze repository dus nog niet als een kant-en-klare Monkey Talkie-release.
+> **Status:** de fork is gestart, maar de radiofirmware is nog de Ferrite-basis. Het startupbeeld staat als bronbestand in [assets/startup/monkey-talkie-950-pro.png](assets/startup/monkey-talkie-950-pro.png); het is nog niet in de bootcode geïntegreerd. De P2000-decoder is ook nog niet geïmplementeerd. Er is nog geen flashbare Monkey Talkie-release.
 
 ## Wat we willen toevoegen
 
-- De DX Jungle-uitstraling en eigen Monkey Talkie-identiteit.
+- Het DX Jungle-startupbeeld en de Monkey Talkie-identiteit in de radio.
 - Een **ontvangst-only P2000 FLEX-decoder** voor het Nederlandse netwerk, met capcodefiltering.
 - Verdere DX Jungle-functies die Leo aan deze radio wil toevoegen.
 
@@ -24,6 +24,10 @@ Ferrite bevat al een pagerdecoder voor **POCSAG**, bijvoorbeeld voor DAPNET. P20
 De fork is gebaseerd op Ferrite voor de Radtel RT-950 Pro en gelijkwaardige hardware, waaronder de Bajeton BJ-9000. De upstream firmware biedt onder meer drie ontvangstslots, APRS, POCSAG-pager, scannen en een bandscope. Zie de [Ferrite-handleiding](https://ferritefw.dev/manual/) voor de huidige basisfuncties.
 
 De buildinstructies staan in [DEVELOPING.md](DEVELOPING.md). Een eigen firmwarebuild is niet hetzelfde als een officiële Ferrite-release; maak eerst een volledige back-up van de radio en volg de herstelstappen uit de handleiding.
+
+## Installeren
+
+Deze GitHub-pagina bevat nu broncode en afbeeldingen, geen kant-en-klaar firmwarebestand. Er is ook nog geen webflasher. Zodra er een eigen build is, kan die via Ferrite Console worden geïnstalleerd; eerst wordt dan de volledige radio-back-up gemaakt en de niet-ondertekende build toegestaan.
 
 ## Herkomst, licentie en naam
 
