@@ -280,6 +280,8 @@ mod tests {
             let protocol_bit = (sync >> bit) & 1 != 0;
             symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
         }
+        assert!(rx.locked.is_some(), "FLEX Sync 1 was not acquired");
+        assert!(matches!(rx.frame.state, State::Fiw), "Sync 1 did not enter FIW");
 
         // FIW: 16 dotting symbols, then a valid BCH codeword. FLEX FIW validity
         // is the BCH result; its information bits are not nibble-checksummed.
@@ -290,11 +292,13 @@ mod tests {
         for bit in 0..32 {
             symbol(&mut rx, fiw & (1 << bit) != 0, &mut found, &mut found_count);
         }
+        assert!(matches!(rx.frame.state, State::Sync2), "FIW did not validate");
 
         // Sync 2 is 25 ms at 1600 symbols/s: 40 symbols.
         for bit in 0..SYNC2_SYMBOLS {
             symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
         }
+        assert!(matches!(rx.frame.state, State::Data), "Sync 2 did not enter data");
 
         // Feed FLEX's interleaved 88-word data phase.
         for c in 0..DATA_BITS {
