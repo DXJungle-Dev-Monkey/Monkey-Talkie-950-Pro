@@ -1,68 +1,32 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/ferrite-lockup-dark.svg">
-    <img alt="Ferrite" src="assets/logo/ferrite-lockup-light.svg" width="420">
-  </picture>
+  <img src="assets/logo/dxjungle-monkey-talkie.svg" alt="DX Jungle Monkey Talkie 950 Pro" width="720">
 </p>
 
-<p align="center"><a href="https://discord.gg/fYygBVD2Kx"><img alt="Discord: chat with us" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2FfYygBVD2Kx%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&logo=discord&logoColor=white&color=5865F2&suffix=%20members"></a></p>
+# Monkey Talkie 950 Pro
 
-<p align="center"><b>Free firmware for the Radtel RT-950 Pro</b>, source public.</p>
-<p align="center"><a href="https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064">Get the RT-950 Pro from Radtel</a> · <a href="https://discord.gg/fYygBVD2Kx">Discord</a></p>
+**DX Jungle-firmware voor de Radtel RT-950 Pro en Bajeton BJ-9000.**  
+Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [FerriteFW](https://github.com/FerriteFW/ferrite).
 
-> **Status: 0.9, the first public release.** Ferrite runs every day on our own radios, transmit included. Expect
-> rough edges, and keep your backup.
+> **Status:** de fork is net gestart. De code is op dit moment nog de Ferrite-basis. De DX Jungle-aanpassingen en P2000-ondersteuning zijn nog in ontwikkeling. Installeer deze repository dus nog niet als een kant-en-klare Monkey Talkie-release.
 
-## Start here: use Ferrite on your radio
+## Wat we willen toevoegen
 
-1. **Get Ferrite Console**, the companion app, from its [Releases page](https://github.com/FerriteFW/console/releases): the macOS `.dmg`, the Linux `.AppImage` or the Windows portable `.exe`.
-2. **Connect the radio** with its programming cable.
-3. **Open Install.** Console backs up the whole radio first and won't go on until you've saved that file. Then it installs Ferrite.
-4. **Read the user guide** for first-run setup, the keys and every feature.
+- De DX Jungle-uitstraling en eigen Monkey Talkie-identiteit.
+- Een **ontvangst-only P2000 FLEX-decoder** voor het Nederlandse netwerk, met capcodefiltering.
+- Verdere DX Jungle-functies die Leo aan deze radio wil toevoegen.
 
-Going back to stock: Console's Back to stock page puts your backup and the stock firmware back.
+## Belangrijk over P2000
 
-Help: the [Ferrite Discord](https://discord.gg/fYygBVD2Kx). Bugs: [GitHub issues](https://github.com/FerriteFW/ferrite/issues) (see CONTRIBUTING.md for what to send).
+Ferrite bevat al een pagerdecoder voor **POCSAG**, bijvoorbeeld voor DAPNET. P2000 gebruikt **FLEX** op 169,650 MHz. POCSAG-decodering ontvangt dus geen P2000; hiervoor is een aparte FLEX-decoder nodig. Die functie is nog niet aanwezig in deze fork.
 
-## What it does
+## Huidige basis
 
-- Three slots, A, B and C: receive on two or three at once, each with its own frequency or channel.
-- Transmit on the tested bands: repeater offsets, tones, a crossband repeater, a timeout warning.
-- Channels and zones, scanning and a band scope.
-- APRS on the radio: beacons, messages with acks, stations heard, digipeating, FX.25, KISS over Bluetooth or the cable.
-- FM broadcast on any slot, HF receive (AM, SSB and CW), weather alerts (US and Canada), GPS.
-- Battery: the processor slows down when nothing needs it (idle current about 19 mA, down from 64).
+De fork is gebaseerd op Ferrite voor de Radtel RT-950 Pro en gelijkwaardige hardware, waaronder de Bajeton BJ-9000. De upstream firmware biedt onder meer drie ontvangstslots, APRS, POCSAG-pager, scannen en een bandscope. Zie de [Ferrite-handleiding](https://ferritefw.dev/manual/) voor de huidige basisfuncties.
 
-## Releases
+De buildinstructies staan in [DEVELOPING.md](DEVELOPING.md). Een eigen firmwarebuild is niet hetzelfde als een officiële Ferrite-release; maak eerst een volledige back-up van de radio en volg de herstelstappen uit de handleiding.
 
-Each release is one update file, `ferrite-VERSION.ffw`: the firmware and its data, signed. Console checks the signature before installing anything.
+## Herkomst, licentie en naam
 
-Releases also carry the build report (`build-report.html`: tests, flash and memory use), `SHA256SUMS` and its signature. To check by hand:
+Dit project is een niet-officiële fork van [FerriteFW/ferrite](https://github.com/FerriteFW/ferrite). De oorspronkelijke copyrightvermeldingen en [PolyForm Noncommercial 1.0.0-licentie](LICENSE.md) blijven van toepassing. Niet-commercieel hobbygebruik is toegestaan; verkopen of commercieel aanbieden vereist een aparte commerciële licentie van de rechthebbende.
 
-```sh
-minisign -Vm SHA256SUMS -P RWQbhRdY9EcsW+Has6GdiIJMPCVPZltho1Lv4lkOpBYls0fxgxZ6Tvai
-```
-
-Ferrite's public key (ID `5B2C47F45817851B`) is also in [`minisign.pub`](minisign.pub).
-
-## Safety
-
-- At power-on the transmitter is held off before anything else runs. A fault returns the radio to that safe state.
-- Factory calibration and the bootloader's update area are never written.
-- Transmit limits (bands, power, timeout, battery) are checked in the firmware itself.
-
-## For developers
-
-Building, testing, the code's layout and how to put your own build on a radio: [DEVELOPING.md](DEVELOPING.md). The commands: `just --list`; first time: `just setup`.
-
-## Contributing
-
-Issues are what help most: bugs, ideas, design suggestions and fixes. We'd rather have an issue than an AI-generated pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Licence
-
-[PolyForm Noncommercial 1.0.0](LICENSE.md): free for any noncommercial use. Selling Ferrite, shipping it on radios for sale or selling a service built on it needs a commercial licence. Copyright 2026 Alex Harvey.
-
-The firmware includes others' work under their own licences (Rust crates, fonts): [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
-
-The names "Ferrite", "Ferrite Console" and "Ferrite Pocket" and the logo are for FerriteFW's own releases: a changed build takes another name ([TRADEMARKS.md](TRADEMARKS.md)).
+De namen en logo's van Ferrite zijn niet gebruikt als merkidentiteit voor deze aangepaste firmware. Monkey Talkie is een eigen DX Jungle-projectnaam.
