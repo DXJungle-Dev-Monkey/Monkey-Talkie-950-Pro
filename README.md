@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/dxjungle-monkey-talkie.svg" alt="DX Jungle Monkey Talkie 950 Pro" width="720">
+  <img src="assets/startup/monkey-talkie-950-pro.png" alt="Monkey Talkie 950 Pro startup artwork" width="240">
 </p>
 
 # Monkey Talkie 950 Pro
