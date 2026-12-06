@@ -2,6 +2,8 @@ name: Monkey Talkie firmware
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
