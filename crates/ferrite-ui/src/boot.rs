@@ -134,12 +134,12 @@ const FLASH: [u8; 68] = [
     16, 15, 14, 12, 11, 10, 9, 8, 6, 5, 4, 3, 3, 2, 1, 0,
 ];
 /// The wordmark's line box: its top and bottom rows (the version's box starts at 196).
-const NAME_Y: (i32, i32) = (188 - 40, 188 - 40 + 48);
+const NAME_Y: (i32, i32) = (145, 178);
 /// How far the wordmark's glow reaches past its core box, px; the core box is the ink's, less this much each side
 /// and between these rows.
-const NAME_REACH: i32 = 15;
-const NAME_IN: i32 = 10;
-const NAME_CORE_Y: (i32, i32) = (168, 180);
+const NAME_REACH: i32 = 6;
+const NAME_IN: i32 = 3;
+const NAME_CORE_Y: (i32, i32) = (153, 165);
 /// The halos' strongest levels (of 15) at the flash's peak: about the preview's glow seen through its blur.
 const LOGO_HALO: u32 = 6;
 const NAME_HALO: u32 = 6;
@@ -201,14 +201,14 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
         return; // the wordmark's line stays as drawn: empty
     }
     // The wordmark in 90 ms from the flash, as the still screen places it (text4_aligned, centred on its ink).
-    let s = b"FERRITE";
-    let w = text4_width(s, &WORD_40);
+    let s = b"DX JUNGLE";
+    let w = text4_width(s, &UI_15B);
     let (l, r) = text4_ink(s, &WORD_40).unwrap_or((0, w));
     let x = 120 - (l + r) / 2;
     let core = (x + l + NAME_IN, x + r - NAME_IN, NAME_CORE_Y.0, NAME_CORE_Y.1);
     let area = (x.min(x + l - NAME_REACH), (x + w).max(x + r + NAME_REACH), NAME_Y.0, NAME_Y.1);
     let name = Name { bg, fg: hi, alpha: level(ease(t - FLASH_AT, 90)), halo, peak: peak(NAME_HALO), core, reach: NAME_REACH };
-    bootanim::name(lcd, s, &WORD_40, x, 188, area, &name);
+    bootanim::name(lcd, s, &UI_15B, x, 166, area, &name);
 }
 
 /// The still logo (the animation's last frame: the ring and the windings at full), when the logo part is there
@@ -239,8 +239,9 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
             anim(lcd, t);
         } else {
             still_logo(lcd);
-            lcd.text4_aligned(120, 188, Align::Center, b"FERRITE", &WORD_40, TEXT, BG);
+            lcd.text4_aligned(120, 166, Align::Center, b"DX JUNGLE", &UI_15B, TEXT, BG);
         }
+        lcd.text4_aligned(120, 187, Align::Center, b"MONKEY TALKIE 950 PRO", &UI_12B, SUB, BG);
         lcd.text4_aligned(120, 209, Align::Center, b.version.as_bytes(), &UI_12, SUB, BG);
         if let Some(l) = b.line {
             lcd.text4_aligned(120, 243, Align::Center, fit(l, &UI_15B, COL), &UI_15B, TEXT, BG);
@@ -267,7 +268,7 @@ fn card(lcd: &mut impl Panel, b: &BootInfo, o: &Owner, done: i32, n: i32, full: 
         card_static(lcd, b, o);
     }
     // The bottom line: wordmark and version, the self-test on the right (the version gives way); the bar.
-    let x = 12 + crate::gfx::text4_width(b"FERRITE", &UI_12B);
+    let x = 12 + crate::gfx::text4_width(b"DX JUNGLE", &UI_12B);
     // A slow step's note on the right (the version gives way); nothing while the start-up is quick (decision 215).
     let _ = (done, n);
     let status: &[u8] = b.note.unwrap_or(b"");
@@ -295,7 +296,7 @@ fn card_static(lcd: &mut impl Panel, b: &BootInfo, o: &Owner) {
             y += 17;
         }
     }
-    lcd.text4(12, 277, b"FERRITE", &UI_12B, TEXT, BG);
+    lcd.text4(12, 277, b"DX JUNGLE", &UI_12B, TEXT, BG);
     hint_bar(lcd, &[("Any key", "skip"), ("", "Set in Console")]);
 }
 
