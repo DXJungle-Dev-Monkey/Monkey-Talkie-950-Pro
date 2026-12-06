@@ -62,8 +62,9 @@ impl Frame {
                     if high { self.fiw |= 0x8000_0000; }
                 }
                 if self.count == FIW_SYMBOLS as u16 {
-                    let Some((info, _)) = decode_word(self.fiw) else { self.state = State::Hunt; return true };
-                    if !checksum_ok(info) { self.state = State::Hunt; return true; }
+                    let Some((_, _)) = decode_word(self.fiw) else { self.state = State::Hunt; return true };
+                    // FIW is protected by the FLEX BCH codeword. The FLEX message/vector
+                    // checksum is not a nibble-sum check on this word.
                     self.state = State::Sync2;
                     self.count = 0;
                 }
@@ -115,7 +116,8 @@ impl Frame {
             if address == 0 || address == 0x1F_FFFF || address < 0x8001 || address > 0x1F_FFFF { continue; }
             let capcode = address - 0x8000;
             let vector = self.decoded[j];
-            if !checksum_ok(vector) { continue; }
+            // FLEX vector words carry message type, location and check bits; they do
+            // not use the POCSAG-style nibble checksum.
             match (vector >> 4) & 7 {
                 2 => found(Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] }),
                 3 | 4 | 7 => {
@@ -250,6 +252,63 @@ fn numeric_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; W
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn p2000_flex_frame_reaches_page_callback() {
+        fn codeword(info: u32) -> u32 {
+            let pocsag_data = info.reverse_bits() >> 11;
+            upocsag::bch::encode(pocsag_data).reverse_bits()
+        }
+        fn symbol(rx: &mut Receiver, high: bool, found: &mut Vec<Message>) {
+            let sample = if high { 12_000 } else { -12_000 };
+            for _ in 0..SPS {
+                rx.push(sample, |m| found.push(m));
+            }
+        }
+
+        let capcode = 123_456u32;
+        let mut words = [0u32; WORDS];
+        // BIW: first address at word 1, vectors at word 3.
+        words[0] = codeword((3 << 10) | (1 << 8));
+        words[1] = codeword(0x8000 + capcode);
+        words[3] = codeword(2 << 4); // short-message/tone-only vector
+
+        let mut rx = Receiver::new();
+        let mut found = Vec::new();
+
+        // FLEX Sync 1 is searched as the 64-bit outer sync code.
+        let sync = ((MODE as u64) << 48) | ((MARKER as u64) << 16) | (!MODE as u16 as u64);
+        for bit in (0..64).rev() {
+            let protocol_bit = (sync >> bit) & 1 != 0;
+            symbol(&mut rx, !protocol_bit, &mut found);
+        }
+
+        // FIW: 16 dotting symbols, then a valid BCH codeword. FLEX FIW validity
+        // is the BCH result; its information bits are not nibble-checksummed.
+        for bit in 0..16 {
+            symbol(&mut rx, bit & 1 != 0, &mut found);
+        }
+        let fiw = codeword(0x1_2345);
+        for bit in 0..32 {
+            symbol(&mut rx, fiw & (1 << bit) != 0, &mut found);
+        }
+
+        // Sync 2 is 25 ms at 1600 symbols/s: 40 symbols.
+        for bit in 0..SYNC2_SYMBOLS {
+            symbol(&mut rx, bit & 1 != 0, &mut found);
+        }
+
+        // Feed FLEX's interleaved 88-word data phase.
+        for c in 0..DATA_BITS {
+            let wi = ((c >> 5) & !7) | (c & 7);
+            let bi = (c >> 3) & 31;
+            symbol(&mut rx, words[wi] & (1 << bi) != 0, &mut found);
+        }
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].capcode, capcode);
+        assert!(!found[0].numeric);
+    }
 
     #[test]
     fn p2000_sync_and_inverted_sync_are_recognized() {
