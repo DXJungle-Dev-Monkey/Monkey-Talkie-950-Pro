@@ -7,7 +7,7 @@
 **DX Jungle-firmware voor de Radtel RT-950 Pro en Bajeton BJ-9000.**  
 Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [FerriteFW](https://github.com/FerriteFW/ferrite).
 
-> **Status:** de fork is gestart, maar de radiofirmware is nog de Ferrite-basis. Het startupbeeld staat als bronbestand in [assets/startup/monkey-talkie-950-pro.png](assets/startup/monkey-talkie-950-pro.png); het is nog niet in de bootcode geïntegreerd. De P2000-decoder is ook nog niet geïmplementeerd. Er is nog geen flashbare Monkey Talkie-release.
+> **Status:** de boottekst toont nu DX Jungle / Monkey Talkie 950 Pro. De volledige illustratie staat als bronbestand in [assets/startup/monkey-talkie-950-pro.png](assets/startup/monkey-talkie-950-pro.png), maar wordt nog niet als afbeelding op het radioscherm getoond. De P2000 FLEX-decoder is nog niet geïmplementeerd. De workflow kan een experimentele, niet-ondertekende Ferrite-basisbuild maken.
 
 ## Wat we willen toevoegen
 
@@ -27,7 +27,7 @@ De buildinstructies staan in [DEVELOPING.md](DEVELOPING.md). Een eigen firmwareb
 
 ## Installeren
 
-Deze GitHub-pagina bevat nu broncode en afbeeldingen, geen kant-en-klaar firmwarebestand. Er is ook nog geen webflasher. Zodra er een eigen build is, kan die via Ferrite Console worden geïnstalleerd; eerst wordt dan de volledige radio-back-up gemaakt en de niet-ondertekende build toegestaan.
+Je kunt een experimentele `.ffw` laten bouwen via **Actions → Monkey Talkie firmware → Run workflow**. Download daarna het artifact `monkey-talkie-950-pro-unsigned` bij de afgeronde run en installeer de `.ffw` met Ferrite Console. Het is een niet-ondertekende Ferrite-basisbuild met de nieuwe boottekst; P2000 zit er nog niet in. Maak vóór flashen een volledige back-up en zet in Console **Allow unsigned files** aan. Rechtstreeks flashen vanuit de GitHub-pagina is nog niet beschikbaar.
 
 ## Herkomst, licentie en naam
 
