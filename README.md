@@ -7,7 +7,6 @@
 **DX Jungle-firmware voor de Radtel RT-950 Pro en Bajeton BJ-9000.**  
 Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [FerriteFW](https://github.com/FerriteFW/ferrite).
 
-> **Status:** de boottekst toont nu DX Jungle / Monkey Talkie 950 Pro. De volledige illustratie staat als bronbestand in [assets/startup/monkey-talkie-950-pro.png](assets/startup/monkey-talkie-950-pro.png), maar wordt nog niet als afbeelding op het radioscherm getoond. De P2000 FLEX-decoder is nog niet geïmplementeerd. De workflow kan een experimentele, niet-ondertekende Ferrite-basisbuild maken.
 
 ## Wat we willen toevoegen
 
