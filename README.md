@@ -13,7 +13,7 @@ Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [Ferr
 
 - Het DX Jungle-startupbeeld en de Monkey Talkie-identiteit in de radio.
 - Een **ontvangst-only P2000 FLEX-decoder** voor het Nederlandse netwerk, met capcodefiltering.
-- Verdere DX Jungle-functies die Leo aan deze radio wil toevoegen.
+- Verdere DX Jungle-functies aan deze radio wil toevoegen.
 
 ## Belangrijk over P2000
 
