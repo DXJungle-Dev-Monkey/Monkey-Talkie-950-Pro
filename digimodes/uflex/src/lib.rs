@@ -268,7 +268,10 @@ mod tests {
         // BIW: first address at word 1, vectors at word 3.
         words[0] = codeword(3 << 10);
         words[1] = codeword(0x8000 + capcode);
-        words[3] = codeword(2 << 4); // short-message/tone-only vector
+        words[3] = codeword((2 << 14) | (4 << 7) | (5 << 4)); // two-word alphanumeric vector, starts at word 4
+        words[4] = codeword(1); // non-fragmented message header
+        let text = (b'A' as u32) | ((b'B' as u32) << 7) | ((b'C' as u32) << 14);
+        words[5] = codeword(text);
 
         let mut rx = Receiver::new();
         let mut found = None;
@@ -311,6 +314,8 @@ mod tests {
         let page = found.expect("synthetic FLEX page");
         assert_eq!(page.capcode, capcode);
         assert!(!page.numeric);
+        assert_eq!(page.len, 3);
+        assert_eq!(&page.text[..3], b"ABC");
     }
 
     #[test]
