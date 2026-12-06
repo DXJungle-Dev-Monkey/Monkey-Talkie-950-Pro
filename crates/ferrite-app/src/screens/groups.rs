@@ -394,6 +394,7 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
         [5, 6, 1] if app.set.kiss_on() => app.kiss_holds_aprs(), // KISS-10 (0 5 3 stays open: it turns KISS off)
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
+        [4, 2, 5] | [4, 2, 6] if app.set.p2000_mode => Some("POCSAG only"),
         _ => None,
     }
 }
