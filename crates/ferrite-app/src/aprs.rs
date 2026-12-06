@@ -706,7 +706,7 @@ impl App {
 
     /// What C is held on: 0 4 2's frequency in Pager mode (DEC-20), else the APRS frequency.
     pub fn c_freq(&self) -> Freq10 {
-        if self.pager_on() { self.set.pocsag_freq } else { self.aprs_freq() }
+        if self.pager_on() { if self.set.p2000_mode { self.set.p2000_freq } else { self.set.pocsag_freq } } else { self.aprs_freq() }
     }
 
     /// What the slot is tuned to: its own frequency, or C's held one on the APRS slot.
@@ -815,6 +815,20 @@ impl App {
         } else {
             let back = self.pager_was.take().unwrap_or(0);
             self.set_aprs_select(back);
+        }
+    }
+
+    /// 0 4 2 2: choose Off, POCSAG or receive-only P2000 FLEX.
+    pub(crate) fn set_pager_mode(&mut self, mode: u8) {
+        let mode = mode.min(2);
+        let on = mode != 0;
+        let flex = mode == 2;
+        let changed = self.set.p2000_mode != flex;
+        self.set.p2000_mode = flex;
+        if self.set.pocsag_on != on {
+            self.set_pager(on);
+        } else if changed && on {
+            self.pager_retune();
         }
     }
 

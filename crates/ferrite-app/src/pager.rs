@@ -120,7 +120,7 @@ impl App {
 
     /// DEC-23: the speed 0 4 2 5 sets, in baud.
     pub fn pager_baud(&self) -> u16 {
-        ferrite_core::pagerrx::BAUDS[self.set.pocsag_fast as usize % 2]
+        if self.set.p2000_mode { 0 } else { ferrite_core::pagerrx::BAUDS[self.set.pocsag_fast as usize % 2] }
     }
 
     /// Whether the DSP task should run the pager decoder (DEC-18: it gets the slot when APRS doesn't want it).
@@ -133,13 +133,13 @@ impl App {
     /// event log record to keep (INBOX-6). `names` are the pager names (DEC-24, the store's). None when it is
     /// dropped.
     pub fn pager_hit(&mut self, p: &Page, live: &LiveAll, names: &dyn crate::data::Data) -> Option<Event> {
-        let cap = self.set.pocsag_cap;
+        let cap = if self.set.p2000_mode { self.set.p2000_cap } else { self.set.pocsag_cap };
         if cap != 0 && p.capcode != cap {
             return None;
         }
         let name = names.pager_name_of(p.capcode);
         // DEC-24.2: Named only keeps the named capcodes' pages (the capcode filter, when set, goes first)
-        if cap == 0 && self.set.pocsag_named && name.is_none() {
+        if cap == 0 && !self.set.p2000_mode && self.set.pocsag_named && name.is_none() {
             return None;
         }
         // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names or a named one (a
@@ -150,15 +150,19 @@ impl App {
         }
         let s = &self.set;
         let slot = self.pager_slot(live).unwrap_or(0);
-        let freq = s.pocsag_freq;
+        let freq = if s.p2000_mode { s.p2000_freq } else { s.pocsag_freq };
         let mut head = Buf::<20>::new();
         // DEC-24.1: the name in the capcode's place
+        let prefix: &[u8] = if s.p2000_mode { b"P2000 " } else { b"POCSAG " };
         match &name {
             Some(n) => {
-                head.push(b"Pager ");
+                head.push(prefix);
                 head.push(n.as_bytes());
             }
-            None => _ = uwrite!(head, "Pager {}", p.capcode),
+            None => {
+                head.push(prefix);
+                let _ = uwrite!(head, "{}", p.capcode);
+            }
         }
         let text: &[u8] = if p.len == 0 { b"(tone only)" } else { p.text() };
         self.notify_decode(head.as_bytes(), text);

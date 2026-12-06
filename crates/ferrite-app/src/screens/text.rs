@@ -113,10 +113,11 @@ impl TextFor {
             TextFor::DtmfName(i) => Buf::from(store.data().dtmf_name(i).as_bytes()),
             TextFor::GridFixed if app.set.fixed_on => Buf::from(&super::lists::grid(app.set.fixed)),
             TextFor::GridFixed | TextFor::GridWaypoint | TextFor::Clock => Buf::new(),
-            TextFor::Capcode if app.set.pocsag_cap == 0 => Buf::new(),
+            TextFor::Capcode if (if app.set.p2000_mode { app.set.p2000_cap } else { app.set.pocsag_cap }) == 0 => Buf::new(),
             TextFor::Capcode => {
                 let mut b = Buf::new();
-                let _ = uwrite!(b, "{}", app.set.pocsag_cap);
+                let cap = if app.set.p2000_mode { app.set.p2000_cap } else { app.set.pocsag_cap };
+                let _ = uwrite!(b, "{}", cap);
                 b
             }
             TextFor::AprsPath => Buf::from(app.aprs_custom_path()),
@@ -414,7 +415,7 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
             if v > ferrite_core::decoders::CAPCODE_MAX {
                 return app.show_toast(b"Capcode", b"up to 2097151", false);
             }
-            app.set.pocsag_cap = v;
+            if app.set.p2000_mode { app.set.p2000_cap = v; } else { app.set.pocsag_cap = v; }
         }
         TextFor::Clock => {
             // GPS-23: a manual set, in local time; GPS time takes over when a fix comes, if 0 6 6 says "GPS"

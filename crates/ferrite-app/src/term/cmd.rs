@@ -1279,7 +1279,7 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
             if v > ferrite_core::decoders::CAPCODE_MAX {
                 return Err(no!(t, "{}: a capcode up to 2097151, or None", name));
             }
-            app.set.pocsag_cap = v;
+            if app.set.p2000_mode { app.set.p2000_cap = v; } else { app.set.pocsag_cap = v; }
         }
         [5, 9, 2] | [5, 5, 3] if same(want, b"none") => groups::reset(app, p),
         // APRS-50: the comment as written (a dump line's '#' starts its note, so none in it)
@@ -1293,7 +1293,7 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
         [5, 4] | [4, 2, 3] => {
             let fs = if p == [5, 4] { crate::screens::entry::FreqSet::Aprs } else { crate::screens::entry::FreqSet::Pager };
             let f = ferrite_core::freq::parse(want).ok_or_else(|| no!(t, "{}: a frequency in MHz, e.g. 145.495", name))?;
-            let now = if p == [5, 4] { app.aprs_freq() } else { app.set.pocsag_freq };
+            let now = if p == [5, 4] { app.aprs_freq() } else if app.set.p2000_mode { app.set.p2000_freq } else { app.set.pocsag_freq };
             // `get` and `dump` show 3 decimals: the value as shown is the value kept (439.987 stays 439.9875)
             if ferrite_ui::widgets::freq3(now).as_bytes() != want {
                 if let Err(why) = fs.set_setting(app, f) {
