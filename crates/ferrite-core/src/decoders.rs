@@ -45,8 +45,8 @@ pub enum Found<'a> {
     /// A frame heard but not decoded (APRS-56): its FCS failed on every slicer.
     Miss(&'a uafsk::Miss),
     Call(&'a udsc::Call<'a>),
-    /// A page decoded from FLEX audio.
-    Pager(Page),
+    /// A page decoded from FLEX audio. Text borrows the decoder's short-lived message buffer so this enum stays small on the audio stack.
+    Pager { capcode: u32, numeric: bool, len: u16, text: &'a [u8] },
     /// SSTV-2: a picture started (its VIS code), a line of it, or its end (whole or not).
     SstvStart(u8),
     SstvLine(u16, &'a [u16; usstv::mode::WIDTH]),
@@ -197,9 +197,8 @@ fn push_dsc<F: FnMut(Found)>(d: &mut Dsc, block: &[i16], found: &mut F) {
 #[inline(never)]
 fn push_flex<F: FnMut(Found)>(d: &mut Flex, block: &[i16], found: &mut F) {
     block.iter().for_each(|&x| d.push(x, |m| {
-        let mut p = Page { capcode: m.capcode, baud: 1600, function: 0, numeric: m.numeric, len: m.len.min(PAGE_TEXT as u16) as u8, text: [0; PAGE_TEXT] };
-        p.text[..p.len as usize].copy_from_slice(&m.text[..p.len as usize]);
-        found(Found::Pager(p));
+        let len = m.len.min(PAGE_TEXT as u16) as usize;
+        found(Found::Pager { capcode: m.capcode, numeric: m.numeric, len: len as u16, text: &m.text[..len] });
     }));
 }
 
