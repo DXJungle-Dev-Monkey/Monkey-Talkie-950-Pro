@@ -266,7 +266,7 @@ mod tests {
         let capcode = 123_456u32;
         let mut words = [0u32; WORDS];
         // BIW: first address at word 1, vectors at word 3.
-        words[0] = codeword((3 << 10) | (1 << 8));
+        words[0] = codeword(3 << 10);
         words[1] = codeword(0x8000 + capcode);
         words[3] = codeword(2 << 4); // short-message/tone-only vector
 
