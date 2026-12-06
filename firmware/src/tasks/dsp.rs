@@ -25,7 +25,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use ferrite_app::aprs_live::FRAME_MAX;
 use ferrite_core::audio::{afsk_tx_at, burst_bits, to_dac, uafsk, Decim, TxBits, BLOCK_DAC, BLOCK_IN, BLOCK_OUT, BURST_MAX};
-use ferrite_core::decoders::{Claim, Decoder, Found, Page, PAGE_TEXT};
+use ferrite_core::decoders::{Claim, Decoder, Found, Page};
 use ferrite_core::msg::{DecoderKind, DspCmd};
 
 /// An AX.25 frame without its FCS, as the demodulator gives it and the modulator takes it.
@@ -361,19 +361,18 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 /// the capture began, until data is first heard. Out of line: the live path, the backlog and the drain share it.
 #[inline(never)]
 fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
+    if slot.is_pager() {
+        slot.push_pager(x, |p| { let _ = PAGES.try_send(p); });
+    } else {
     slot.push(x, |f| match f {
         Found::Frame(b) => frame_found(b),
         Found::Fx25(b) => fx25_found(b),
         Found::Miss(m) => miss_found(m, level),
         Found::Call(_) => {} // DSC: roadmap 6c
-        Found::Pager { capcode, numeric, len, text } => {
-            let mut page = Page { capcode, baud: 1600, function: 0, numeric, len: len.min(PAGE_TEXT as u16) as u8, text: [0; PAGE_TEXT] };
-            page.text[..page.len as usize].copy_from_slice(&text[..page.len as usize]);
-            let _ = PAGES.try_send(page);
-        }
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => acars_found(b),
     });
+    }
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
         *s += x.len() as u32;
