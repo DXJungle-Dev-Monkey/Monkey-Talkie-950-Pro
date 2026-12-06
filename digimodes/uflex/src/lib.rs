@@ -62,7 +62,7 @@ impl Frame {
                     if high { self.fiw |= 0x8000_0000; }
                 }
                 if self.count == FIW_SYMBOLS as u16 {
-                    let Some((_, _)) = decode_word(self.fiw) else { self.state = State::Hunt; return true };
+                    if decode_word(self.fiw).is_none() { self.state = State::Hunt; return true }
                     // FIW is protected by the FLEX BCH codeword. The FLEX message/vector
                     // checksum is not a nibble-sum check on this word.
                     self.state = State::Sync2;
@@ -187,12 +187,6 @@ fn sync_match(reg: u64) -> Option<bool> {
 fn decode_word(raw: u32) -> Option<(u32, u8)> {
     let (fixed, errors) = upocsag::bch::correct(raw.reverse_bits())?;
     Some((fixed.reverse_bits() & 0x1F_FFFF, errors))
-}
-
-fn checksum_ok(w: u32) -> bool {
-    let sum = (w & 0xF) + ((w >> 4) & 0xF) + ((w >> 8) & 0xF)
-        + ((w >> 12) & 0xF) + ((w >> 16) & 0xF) + ((w >> 20) & 1);
-    sum & 0xF == 0xF
 }
 
 fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
@@ -326,9 +320,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn checksum_rejects_bad_vectors() {
-        assert!(checksum_ok(0x00000F));
-        assert!(!checksum_ok(0x00000E));
-    }
 }
