@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300" viewBox="0 0 1100 300" role="img" aria-labelledby="title desc">
+  <title id="title">DX Jungle Monkey Talkie 950 Pro</title>
+  <desc id="desc">DX Jungle monkey mascot and Monkey Talkie 950 Pro wordmark.</desc>
+  <rect width="1100" height="300" rx="28" fill="#101b18"/>
+  <g transform="translate(38 32)">
+    <circle cx="118" cy="118" r="95" fill="#39d353"/>
+    <circle cx="48" cy="104" r="39" fill="#173127"/>
+    <circle cx="188" cy="104" r="39" fill="#173127"/>
+    <ellipse cx="118" cy="126" rx="66" ry="76" fill="#f3e7c9"/>
+    <ellipse cx="93" cy="111" rx="8" ry="11" fill="#101b18"/>
+    <ellipse cx="143" cy="111" rx="8" ry="11" fill="#101b18"/>
+    <ellipse cx="118" cy="144" rx="25" ry="19" fill="#fff7e8"/>
+    <path d="M104 149 Q118 160 132 149" fill="none" stroke="#101b18" stroke-width="6" stroke-linecap="round"/>
+    <path d="M71 74 Q118 31 165 74" fill="none" stroke="#101b18" stroke-width="10" stroke-linecap="round"/>
+  </g>
+  <text x="286" y="146" font-family="Arial, Helvetica, sans-serif" font-size="90" font-weight="800" letter-spacing="2">
+    <tspan fill="#39d353">DX</tspan><tspan fill="#ffffff"> JUNGLE</tspan>
+  </text>
+  <text x="292" y="212" fill="#d6e5dc" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" letter-spacing="5">MONKEY TALKIE 950 PRO</text>
+  <text x="294" y="256" fill="#88a99a" font-family="Arial, Helvetica, sans-serif" font-size="20" letter-spacing="2">RADTEL RT-950 PRO · BAJETON BJ-9000</text>
+</svg>
