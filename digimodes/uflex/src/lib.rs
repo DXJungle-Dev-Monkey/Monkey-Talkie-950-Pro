@@ -34,12 +34,14 @@ struct Frame {
     inverted: bool,
     fiw: u32,
     words: [u32; WORDS],
+    decoded: [u32; WORDS],
+    good: [bool; WORDS],
     data_bit: usize,
 }
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], data_bit: 0 }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0 }
     }
 
     fn begin(&mut self, inverted: bool) {
@@ -91,36 +93,36 @@ impl Frame {
         false
     }
 
-    fn pages(&self, found: &mut impl FnMut(Message)) {
-        let mut words = [0u32; WORDS];
-        let mut good = [false; WORDS];
+    fn pages(&mut self, found: &mut impl FnMut(Message)) {
+        self.decoded.fill(0);
+        self.good.fill(false);
         for i in 0..WORDS {
             if let Some((w, _)) = decode_word(self.words[i]) {
-                words[i] = w;
-                good[i] = true;
+                self.decoded[i] = w;
+                self.good[i] = true;
             }
         }
-        if !good[0] || words[0] == 0 || words[0] == 0x1F_FFFF { return; }
-        let a = ((words[0] >> 8) & 3) as usize + 1;
-        let v = ((words[0] >> 10) & 0x3F) as usize;
+        if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF { return; }
+        let a = ((self.decoded[0] >> 8) & 3) as usize + 1;
+        let v = ((self.decoded[0] >> 10) & 0x3F) as usize;
         if v < a || v + (v - a) > WORDS { return; }
 
         for i in a..v {
             let j = v + i - a;
-            if !good[i] || !good[j] { continue; }
-            let address = words[i];
+            if !self.good[i] || !self.good[j] { continue; }
+            let address = self.decoded[i];
             // P2000 uses the standard seven-digit short FLEX address.
             if address == 0 || address == 0x1F_FFFF || address < 0x8001 || address > 0x1F_FFFF { continue; }
             let capcode = address - 0x8000;
-            let vector = words[j];
+            let vector = self.decoded[j];
             if !checksum_ok(vector) { continue; }
             match (vector >> 4) & 7 {
                 2 => found(Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] }),
                 3 | 4 | 7 => {
-                    if let Some(m) = numeric_page(capcode, vector, &words, &good) { found(m); }
+                    if let Some(m) = numeric_page(capcode, vector, &self.decoded, &self.good) { found(m); }
                 }
                 5 => {
-                    if let Some(m) = alpha_page(capcode, vector, &words, &good) { found(m); }
+                    if let Some(m) = alpha_page(capcode, vector, &self.decoded, &self.good) { found(m); }
                 }
                 _ => {}
             }
