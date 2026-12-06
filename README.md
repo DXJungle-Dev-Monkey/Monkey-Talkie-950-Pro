@@ -17,7 +17,7 @@ Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [Ferr
 
 ## Belangrijk over P2000
 
-Ferrite bevat al een pagerdecoder voor **POCSAG**, bijvoorbeeld voor DAPNET. P2000 gebruikt **FLEX** op 169,650 MHz. POCSAG-decodering ontvangt dus geen P2000; hiervoor is een aparte FLEX-decoder nodig. Die functie is nog niet aanwezig in deze fork.
+Ferrite bevat al een pagerdecoder voor **POCSAG**, bijvoorbeeld voor DAPNET. P2000 gebruikt **FLEX** op 169,650 MHz. POCSAG-decodering ontvangt dus geen P2000; hiervoor is een aparte FLEX-decoder nodig. Die functie is nog niet aanwezig in deze fork. De technische aanpak staat in [docs/P2000-FLEX.md](docs/P2000-FLEX.md).
 
 ## Huidige basis
 
