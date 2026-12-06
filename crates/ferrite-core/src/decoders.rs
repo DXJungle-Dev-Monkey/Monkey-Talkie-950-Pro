@@ -4,6 +4,7 @@
 //! them.
 
 use udsc::Receiver as Dsc;
+use uflex::Receiver as Flex;
 use uafsk::Demodulator as Afsk;
 
 /// Audio rate the DSP task feeds the decoders.
@@ -19,6 +20,8 @@ pub enum Decoder {
     Afsk(Afsk),
     /// Marine DSC, channel 70.
     Dsc(Dsc),
+    /// P2000 FLEX 1600/2 receive-only pager decoder.
+    Flex(Flex),
     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
     Sstv(usstv::Decoder),
     /// ACARS (ACARS-11), while the ACARS screen is open and the radio tuned for it.
@@ -42,6 +45,8 @@ pub enum Found<'a> {
     /// A frame heard but not decoded (APRS-56): its FCS failed on every slicer.
     Miss(&'a uafsk::Miss),
     Call(&'a udsc::Call<'a>),
+    /// A page decoded from FLEX audio.
+    Pager(Page),
     /// SSTV-2: a picture started (its VIS code), a line of it, or its end (whole or not).
     SstvStart(u8),
     SstvLine(u16, &'a [u16; usstv::mode::WIDTH]),
@@ -75,6 +80,10 @@ impl Decoder {
         Decoder::Dsc(Dsc::new(uafsk::fsk::Config::new(RATE_HZ)))
     }
 
+    pub fn flex() -> Self {
+        Decoder::Flex(Flex::new())
+    }
+
     pub fn sstv() -> Self {
         Decoder::Sstv(usstv::Decoder::new(RATE_HZ))
     }
@@ -105,6 +114,7 @@ impl Decoder {
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
+            (Claim::None, DecoderKind::Flex) => set_flex(self),
         }
     }
 
@@ -135,6 +145,7 @@ impl Decoder {
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
+            Decoder::Flex(d) => push_flex(d, block, &mut found),
         }
     }
 }
@@ -160,6 +171,11 @@ fn set_dsc(d: &mut Decoder) {
 }
 
 #[inline(never)]
+fn set_flex(d: &mut Decoder) {
+    *d = Decoder::flex();
+}
+
+#[inline(never)]
 fn push_afsk<F: FnMut(Found)>(d: &mut Afsk, block: &[i16], found: &mut F) {
     block.iter().for_each(|&x| d.push(x, |f| found(Found::Frame(f))));
     // The demodulator's one block buffer: handed over (the DSP task copies it into APRS_RX's slot, which a plain
@@ -176,6 +192,15 @@ fn push_afsk<F: FnMut(Found)>(d: &mut Afsk, block: &[i16], found: &mut F) {
 #[inline(never)]
 fn push_dsc<F: FnMut(Found)>(d: &mut Dsc, block: &[i16], found: &mut F) {
     block.iter().for_each(|&x| d.push(x, |c| found(Found::Call(c))));
+}
+
+#[inline(never)]
+fn push_flex<F: FnMut(Found)>(d: &mut Flex, block: &[i16], found: &mut F) {
+    block.iter().for_each(|&x| d.push(x, |m| {
+        let mut p = Page { capcode: m.capcode, baud: 1600, function: 0, numeric: m.numeric, len: m.len.min(PAGE_TEXT as u16) as u8, text: [0; PAGE_TEXT] };
+        p.text[..p.len as usize].copy_from_slice(&m.text[..p.len as usize]);
+        found(Found::Pager(p));
+    }));
 }
 
 #[inline(never)]

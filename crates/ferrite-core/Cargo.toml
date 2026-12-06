@@ -15,6 +15,7 @@ bench = []
 [dependencies]
 uafsk.workspace = true
 upocsag.workspace = true
+uflex.workspace = true
 udsc.workspace = true
 udsp.workspace = true
 usstv.workspace = true
