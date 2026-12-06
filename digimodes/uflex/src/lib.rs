@@ -253,10 +253,13 @@ mod tests {
             let pocsag_data = info.reverse_bits() >> 11;
             upocsag::bch::encode(pocsag_data).reverse_bits()
         }
-        fn symbol(rx: &mut Receiver, high: bool, found: &mut Vec<Message>) {
+        fn symbol(rx: &mut Receiver, high: bool, found: &mut Option<Message>, count: &mut usize) {
             let sample = if high { 12_000 } else { -12_000 };
             for _ in 0..SPS {
-                rx.push(sample, |m| found.push(m));
+                rx.push(sample, |m| {
+                    *count += 1;
+                    *found = Some(m);
+                });
             }
         }
 
@@ -268,40 +271,42 @@ mod tests {
         words[3] = codeword(2 << 4); // short-message/tone-only vector
 
         let mut rx = Receiver::new();
-        let mut found = Vec::new();
+        let mut found = None;
+        let mut found_count = 0;
 
         // FLEX Sync 1 is searched as the 64-bit outer sync code.
         let sync = ((MODE as u64) << 48) | ((MARKER as u64) << 16) | (!MODE as u16 as u64);
         for bit in (0..64).rev() {
             let protocol_bit = (sync >> bit) & 1 != 0;
-            symbol(&mut rx, !protocol_bit, &mut found);
+            symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
         }
 
         // FIW: 16 dotting symbols, then a valid BCH codeword. FLEX FIW validity
         // is the BCH result; its information bits are not nibble-checksummed.
         for bit in 0..16 {
-            symbol(&mut rx, bit & 1 != 0, &mut found);
+            symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
         }
-        let fiw = codeword(0x1_2345);
+        let fiw = codeword(0x1_2345u32);
         for bit in 0..32 {
-            symbol(&mut rx, fiw & (1 << bit) != 0, &mut found);
+            symbol(&mut rx, fiw & (1 << bit) != 0, &mut found, &mut found_count);
         }
 
         // Sync 2 is 25 ms at 1600 symbols/s: 40 symbols.
         for bit in 0..SYNC2_SYMBOLS {
-            symbol(&mut rx, bit & 1 != 0, &mut found);
+            symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
         }
 
         // Feed FLEX's interleaved 88-word data phase.
         for c in 0..DATA_BITS {
             let wi = ((c >> 5) & !7) | (c & 7);
             let bi = (c >> 3) & 31;
-            symbol(&mut rx, words[wi] & (1 << bi) != 0, &mut found);
+            symbol(&mut rx, words[wi] & (1 << bi) != 0, &mut found, &mut found_count);
         }
 
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].capcode, capcode);
-        assert!(!found[0].numeric);
+        assert_eq!(found_count, 1);
+        let page = found.expect("synthetic FLEX page");
+        assert_eq!(page.capcode, capcode);
+        assert!(!page.numeric);
     }
 
     #[test]
