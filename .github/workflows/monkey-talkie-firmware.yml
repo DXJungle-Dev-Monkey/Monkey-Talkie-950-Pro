@@ -23,6 +23,8 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install -r tools/requirements.txt
+      - name: Test P2000 FLEX decoder
+        run: cargo test -p uflex
       - name: Build firmware and flash package
         run: |
           if ! tools/mkbtf.sh tx; then
