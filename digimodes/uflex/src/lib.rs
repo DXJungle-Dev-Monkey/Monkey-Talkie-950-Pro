@@ -118,9 +118,9 @@ impl Frame {
             let vector = self.decoded[j];
             // FLEX vector words carry message type, location and check bits; they do
             // not use the POCSAG-style nibble checksum.
-            // In the 21-bit FLEX vector word, b occupies bits 0..6, n bits 7..13,
-            // K bits 14..17, and the 3-bit vector type is at bits 18..20.
-            match (vector >> 18) & 7 {
+            // FLEX raw vector: checksum[0..3], type[4..6], message start[7..13],
+            // message count/data[14..20].
+            match (vector >> 4) & 7 {
                 2 => {
                     // V=010 is a short-message/tone vector. t=00 carries three
                     // numeric digits in the vector itself; t=01/10 are tone-only.
@@ -208,8 +208,8 @@ fn decode_word(raw: u32) -> Option<(u32, u8)> {
 }
 
 fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
-    let mut start = (vector & 0x7F) as usize;
-    let mut count = ((vector >> 7) & 0x7F) as usize;
+    let mut start = ((vector >> 7) & 0x7F) as usize;
+    let mut count = ((vector >> 14) & 0x7F) as usize;
     if count == 0 || start >= WORDS || !good[start] { return None; }
     let header = words[start];
     let first_fragment = (header >> 11) & 3 == 3;
@@ -233,8 +233,8 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
 }
 
 fn numeric_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
-    let start = (vector & 0x7F) as usize;
-    let count = ((vector >> 7) & 7) as usize + 1;
+    let start = ((vector >> 7) & 0x7F) as usize;
+    let count = ((vector >> 14) & 7) as usize + 1;
     if start + count > WORDS { return None; }
     let alphabet = b"0123456789 U -][";
     let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
@@ -286,7 +286,7 @@ mod tests {
         // BIW: first address at word 1, vectors at word 3.
         words[0] = codeword(3 << 10);
         words[1] = codeword(0x8000 + capcode);
-        words[3] = codeword((5 << 18) | (2 << 7) | 4); // V=101, two message words, starts at word 4
+        words[3] = codeword((5 << 4) | (2 << 14) | (4 << 7)); // V=101, two message words, starts at word 4
         words[4] = codeword(0); // non-fragmented message header
         let text = (b'A' as u32) | ((b'B' as u32) << 7) | ((b'C' as u32) << 14);
         words[5] = codeword(text);
@@ -338,10 +338,10 @@ mod tests {
 
     #[test]
     fn vector_fields_use_flex_wire_bit_positions() {
-        let v = (5u32 << 18) | (4 << 7) | 9;
-        assert_eq!((v >> 18) & 7, 5); // alphanumeric
-        assert_eq!((v >> 7) & 0x7F, 4); // four message words
-        assert_eq!(v & 0x7F, 9); // message begins at word 9
+        let v = (5u32 << 4) | (4 << 14) | (9 << 7);
+        assert_eq!((v >> 4) & 7, 5); // alphanumeric
+        assert_eq!((v >> 14) & 0x7F, 4); // four message words
+        assert_eq!((v >> 7) & 0x7F, 9); // message begins at word 9
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
         good[9] = true; // message header
