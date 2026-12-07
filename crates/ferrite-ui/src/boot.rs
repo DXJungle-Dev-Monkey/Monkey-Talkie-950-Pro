@@ -10,7 +10,7 @@ use crate::assets::*;
 
 use crate::gfx::{Align, Gfx, BG, LINE, RED, SUB, TEXT};
 use crate::panel::Panel;
-use crate::theme::{ink_on, map, map_bg};
+use crate::theme::map_bg;
 use crate::text::Buf;
 use crate::v;
 use crate::widgets::{fit, hint_bar};
@@ -107,25 +107,24 @@ pub fn ends(t: u32, card: bool, done: bool, skip: bool, animating: bool) -> bool
 
 /// Keep the splash visible for the existing boot animation interval.
 pub const ANIM_MS: u32 = 1300;
-/// The DX Jungle wordmark, revealed from left to right during the splash.
+/// The fixed DX Jungle brand wordmark: jungle green and white on black, independent of the selected UI theme.
 fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
-    let bg = map_bg(BG);
-    // Use the active theme's accent and text colours (including the selected Colour-theme hue).
-    let accent = ink_on(map(crate::gfx::BLUE), bg);
-    let text = ink_on(map(TEXT), bg);
+    let bg = crate::gfx::BLACK;
+    let accent = crate::gfx::GREEN;
+    let text = crate::gfx::WHITE;
     let dx_w = crate::gfx::text4_width(b"DX", &NAME_26);
     let jungle_w = crate::gfx::text4_width(b"Jungle", &NAME_26);
     let gap = 7;
     let x = (240 - dx_w - gap - jungle_w) / 2;
     if !dx.is_empty() {
-        lcd.text4(x, 112, dx, &NAME_26, accent, BG);
+        lcd.text4(x, 112, dx, &NAME_26, accent, bg);
     }
     if !jungle.is_empty() {
-        lcd.text4(x + dx_w + gap, 112, jungle, &NAME_26, text, BG);
+        lcd.text4(x + dx_w + gap, 112, jungle, &NAME_26, text, bg);
     }
 }
 
-/// One animated DX Jungle splash frame.
+/// The complete DX Jungle wordmark, drawn on every splash frame.
 #[inline(never)]
 fn anim(lcd: &mut dyn Panel, _t: u32) {
     wordmark(lcd, b"DX", b"Jungle");
@@ -149,7 +148,7 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
         return card(lcd, b, &o, done, n, full);
     }
     if full {
-        lcd.fill(0, 0, 240, 320, BG);
+        lcd.fill(0, 0, 240, 320, crate::gfx::BLACK);
         if let Some(t) = t {
             anim(lcd, t);
         } else {
@@ -290,20 +289,30 @@ mod tests {
         assert_eq!(&up[..n], b"VA7FER-9");
     }
 
-    /// The complete wordmark is visible on the first splash draw and remains stable.
+    /// The brand wordmark is fixed jungle green and white on black across every UI theme and Colour hue.
     #[test]
-    fn jungle_wordmark_is_complete_and_stable() {
+    fn jungle_wordmark_is_complete_and_theme_independent() {
+        let b = info(None, &[]);
+        let mut reference: Option<std::vec::Vec<u16>> = None;
         for theme in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(theme);
-            let b = info(None, &[]);
+            crate::theme::set_color((theme + 3) % crate::theme::COLORS.len() as u8);
             let mut still = FrameBuffer::new();
             draw(&mut still, &b);
+            assert_eq!(still.at(0, 0), crate::gfx::BLACK, "theme {theme}: black background");
+            let logo = &still.px[80 * 240..160 * 240];
+            if let Some(expected) = &reference {
+                assert_eq!(logo, expected.as_slice(), "theme {theme}: logo colours stay fixed");
+            } else {
+                reference = Some(logo.to_vec());
+            }
             for t in [0, 100, 500, ANIM_MS] {
                 let mut splash = FrameBuffer::new();
                 draw_at(&mut splash, &b, t);
-                assert!(still.px == splash.px, "theme {theme}, frame {t}: full wordmark is present immediately");
+                assert_eq!(logo, &splash.px[80 * 240..160 * 240], "theme {theme}, frame {t}");
             }
         }
+        crate::theme::set_color(crate::theme::TERMINAL_GREEN);
         crate::theme::set(crate::theme::DARK);
     }
     /// BOOT-18.4: the owner card isn't animated: a frame draws nothing on it.
