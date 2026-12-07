@@ -43,7 +43,7 @@ impl PagerName {
 /// view to put in the capcode's place. Pages are logged without it, so a name given later shows on the older pages
 /// too.
 pub fn page_named(d: &dyn crate::data::Data, e: &mut Event) {
-    if e.src == Src::Pocsag && e.name.is_empty() {
+    if e.src.is_pager() && e.name.is_empty() {
         if let Some(n) = d.pager_name_of(e.id) {
             e.name = Buf::from(n.as_bytes());
         }
@@ -83,13 +83,13 @@ pub fn log_parts(head: &Event, p: &Page, log: &mut dyn FnMut(&Event) -> bool) {
 #[inline(never)]
 pub fn page_text(d: &dyn crate::data::Data, i: u16, head: &Event, out: &mut Buf<{ crate::data::PAGE_MAX }>) {
     out.set(head.text.as_bytes());
-    if head.src != Src::Pocsag || head.part & crate::data::PART_LONG == 0 {
+    if !head.src.is_pager() || head.part & crate::data::PART_LONG == 0 {
         return;
     }
     let mut want = 1;
     for j in (i.saturating_sub(PART_LOOK)..i).rev() {
         let Some(e) = d.event(j) else { continue };
-        if e.src != Src::Pocsag || e.id != head.id {
+        if !e.src.is_pager() || e.id != head.id {
             continue; // another event in between
         }
         if e.part & 3 != want {
@@ -172,7 +172,8 @@ impl App {
         self.last_page_name = name.unwrap_or_default();
         // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
         let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
-        Some(Event { part, src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
+        let src = if s.p2000_mode { Src::P2000 } else { Src::Pocsag };
+        Some(Event { part, src, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
     }
 
     /// DEC-4.3: whether this page is one shown in the last [`REPEAT_S`] (the same capcode, function and text);
