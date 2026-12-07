@@ -4,32 +4,64 @@
 
 # Monkey Talkie 950 Pro
 
-**DX Jungle-firmware voor de Radtel RT-950 Pro en Bajeton BJ-9000.**  
-Een eigen, niet-officiële DX Jungle-variant, gebaseerd op de firmware van [FerriteFW](https://github.com/FerriteFW/ferrite).
+**DX Jungle firmware for the Radtel RT-950 Pro and Bajeton BJ-9000.**
 
+An independent, unofficial DX Jungle firmware variant based on [FerriteFW](https://github.com/FerriteFW/ferrite).
 
-## Wat we willen toevoegen
+**🌴 Official DX Jungle community and live radio tools: [https://dxjungle.nl](https://dxjungle.nl/)**
 
-- Het DX Jungle-startupbeeld en de Monkey Talkie-identiteit in de radio.
-- Een **ontvangst-only P2000 FLEX-decoder** voor het Nederlandse netwerk, met capcodefiltering.
-- Verdere DX Jungle-functies aan deze radio wil toevoegen.
+## DX Jungle features
 
-## Belangrijk over P2000
+- Custom DX Jungle startup artwork and Monkey Talkie identity.
+- Experimental receive-only P2000 FLEX decoder with capcode filtering.
+- Integration with DX Jungle radio tools, including the DX Cluster and satellite tracker.
+- Remote radio operation through DX Jungle with an external audio interface.
 
-Ferrite bevat al een pagerdecoder voor **POCSAG**, bijvoorbeeld voor DAPNET. P2000 gebruikt **FLEX** op 169,650 MHz. 
+## Remote radio operation
 
-## Huidige basis
+Remote operation is already possible using the DX Jungle remote radio tools. Radio control and audio are separate connections: CAT provides radio control, while an external USB sound interface carries the audio.
 
-De fork is gebaseerd op Ferrite voor de Radtel RT-950 Pro en gelijkwaardige hardware, waaronder de Bajeton BJ-9000. De upstream firmware biedt onder meer drie ontvangstslots, APRS, POCSAG-pager, scannen en een bandscope. Zie de [Ferrite-handleiding](https://ferritefw.dev/manual/) voor de huidige basisfuncties.
+### External USB audio interface setup
 
-De buildinstructies staan in [DEVELOPING.md](DEVELOPING.md). Een eigen firmwarebuild is niet hetzelfde als een officiële Ferrite-release; maak eerst een volledige back-up van de radio en volg de herstelstappen uit de handleiding.
+1. Connect a USB sound interface with audio input and output to the computer hosting the radio.
+2. Connect the radio's speaker/audio output to the interface's input using a suitable cable and attenuation if needed.
+3. For transmit audio, connect the interface's output to the radio's microphone input using a suitable radio-specific cable, with appropriate attenuation and isolation.
+4. Establish the supported CAT connection between the radio and the host computer.
+5. Open the DX Jungle remote radio tools at [dxjungle.nl](https://dxjungle.nl/) and select the USB audio interface as the audio input and output where applicable.
+6. Test receive audio first, adjust levels to avoid clipping, and verify PTT and transmit audio locally before operating remotely.
 
-## Installeren
+A generic USB sound card does not provide CAT or PTT by itself. Check the radio connector pinout and audio levels before connecting cables. Only transmit on frequencies and under operating conditions permitted by your licence.
 
-Je kunt een experimentele `.ffw` laten bouwen via **Actions → Monkey Talkie firmware → Run workflow**. Download daarna het artifact `monkey-talkie-950-pro-unsigned` bij de afgeronde run en installeer de `.ffw` met Ferrite Console. Het is een niet-ondertekende Ferrite-basisbuild met de nieuwe boottekst; P2000 zit er nog niet in. Maak vóór flashen een volledige back-up en zet in Console **Allow unsigned files** aan. Rechtstreeks flashen vanuit de GitHub-pagina is nog niet beschikbaar.
+## P2000 FLEX — experimental
 
-## Herkomst, licentie en naam
+Ferrite already includes a POCSAG pager decoder, for example for DAPNET. The Dutch P2000 network uses FLEX on 169.650 MHz instead.
 
-Dit project is een niet-officiële fork van [FerriteFW/ferrite](https://github.com/FerriteFW/ferrite). De oorspronkelijke copyrightvermeldingen en [PolyForm Noncommercial 1.0.0-licentie](LICENSE.md) blijven van toepassing. Niet-commercieel hobbygebruik is toegestaan; verkopen of commercieel aanbieden vereist een aparte commerciële licentie van de rechthebbende.
+Initial FLEX reception and message decoding have been achieved in development builds. However, decoding reliability is still under investigation: some messages are incomplete or contain unreadable characters. This feature is not yet production-ready and must not be relied upon for emergency notifications.
 
-De namen en logo's van Ferrite zijn niet gebruikt als merkidentiteit voor deze aangepaste firmware. Monkey Talkie is een eigen DX Jungle-projectnaam.
+## Firmware foundation
+
+This fork is based on Ferrite for the Radtel RT-950 Pro and equivalent hardware, including the Bajeton BJ-9000. Upstream features include three receive slots, APRS, POCSAG paging, scanning and a bandscope. See the [Ferrite manual](https://ferritefw.dev/manual/) for the current upstream features.
+
+Build instructions are available in [DEVELOPING.md](DEVELOPING.md).
+
+## Installation
+
+An experimental `.ffw` build can be generated through **Actions → Monkey Talkie firmware → Run workflow**. Download the `monkey-talkie-950-pro-unsigned` artifact from the completed run and install the firmware using Ferrite Console.
+
+- Make a full radio backup before flashing and review the recovery instructions in the Ferrite manual.
+- Enable **Allow unsigned files** in Ferrite Console.
+- Experimental features may vary between builds; check the relevant build or release before installing.
+
+Direct flashing from this GitHub page is not currently available. Custom builds are not official Ferrite releases.
+
+## Origin, licence and branding
+
+This project is an unofficial fork of [FerriteFW/ferrite](https://github.com/FerriteFW/ferrite). Original copyright notices and the [PolyForm Noncommercial 1.0.0 licence](LICENSE.md) remain applicable. Non-commercial hobby use is permitted; commercial distribution or sales require a separate commercial licence from the rights holder.
+
+Ferrite names and logos are not used as the branding of this modified firmware. Monkey Talkie is an independent DX Jungle project name.
+
+## Join the Jungle
+
+Explore live radio tools, satellite tracking, DX spots and the community at **[DX Jungle — dxjungle.nl](https://dxjungle.nl/)**.
+
+*No bananas, no radio.*
