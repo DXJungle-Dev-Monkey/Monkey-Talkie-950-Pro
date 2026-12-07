@@ -503,6 +503,11 @@ mod tests {
 
     const SPS: usize = 15;
 
+    fn codeword(info: u32) -> u32 {
+        let pocsag_data = info.reverse_bits() >> 11;
+        upocsag::bch::encode(pocsag_data).reverse_bits()
+    }
+
     fn put_bcd(words: &mut [u32; WORDS], start: usize, pos: usize, value: u8) {
         for i in 0..4 {
             let at = pos + i;
@@ -514,10 +519,6 @@ mod tests {
 
     #[test]
     fn p2000_flex_frame_reaches_page_callback() {
-        fn codeword(info: u32) -> u32 {
-            let pocsag_data = info.reverse_bits() >> 11;
-            upocsag::bch::encode(pocsag_data).reverse_bits()
-        }
         fn symbol(rx: &mut Receiver, high: bool, found: &mut Option<Message>, count: &mut usize) {
             let sample = if high { 12_000 } else { -12_000 };
             for _ in 0..SPS {
@@ -546,7 +547,7 @@ mod tests {
         let sync = ((MODE as u64) << 48) | ((MARKER as u64) << 16) | (!MODE as u16 as u64);
         for bit in (0..64).rev() {
             let protocol_bit = (sync >> bit) & 1 != 0;
-            symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
+            symbol(&mut rx, protocol_bit, &mut found, &mut found_count);
         }
         assert!(matches!(rx.frame.state, State::Fiw), "FLEX Sync 1 was not acquired");
 
@@ -605,10 +606,9 @@ mod tests {
     fn short_message_vector_uses_subtype_and_payload_wire_positions() {
         let capcode = 2_029_579u32;
         let mut frame = Frame::new();
-        frame.decoded[0] = 2 << 10; // one address, vectors begin at word 2
-        frame.decoded[1] = 0x8000 + capcode;
-        frame.decoded[2] = (2 << 4) | (1 << 9) | (2 << 13) | (3 << 17);
-        frame.good[0..3].fill(true);
+        frame.words[0] = codeword(2 << 10); // one address, vectors begin at word 2
+        frame.words[1] = codeword(0x8000 + capcode);
+        frame.words[2] = codeword((2 << 4) | (1 << 9) | (2 << 13) | (3 << 17));
         let mut found = None;
         let mut stats = Stats::default();
         frame.pages(&mut |m| found = Some(m), &mut stats, true);
@@ -628,11 +628,14 @@ mod tests {
         for (i, n) in (10u8..=15).enumerate() {
             put_bcd(&mut words, 4, 2 + i * 4, n);
         }
+        for i in 6..10 {
+            put_bcd(&mut words, 4, 2 + i * 4, 12); // FLEX space/fill
+        }
         good[4] = true;
         good[5] = true;
         let v = (3u32 << 4) | (1 << 14) | (4 << 7); // V=011, two words
         let m = numeric_page(7, v, 3, &words, &good).unwrap();
-        assert_eq!(&m.text[..m.len as usize], b".U -][");
+        assert_eq!(&m.text[..m.len as usize], b".U-][");
     }
 
     #[test]
@@ -643,6 +646,9 @@ mod tests {
         put_bcd(&mut words, 4, 12, 1);
         put_bcd(&mut words, 4, 16, 2);
         put_bcd(&mut words, 4, 20, 3);
+        for i in 3..7 {
+            put_bcd(&mut words, 4, 12 + i * 4, 12); // FLEX space/fill
+        }
         good[4] = true;
         good[5] = true;
         let v = (7u32 << 4) | (1 << 14) | (4 << 7);
