@@ -547,7 +547,8 @@ mod tests {
         let sync = ((MODE as u64) << 48) | ((MARKER as u64) << 16) | (!MODE as u16 as u64);
         for bit in (0..64).rev() {
             let protocol_bit = (sync >> bit) & 1 != 0;
-            symbol(&mut rx, protocol_bit, &mut found, &mut found_count);
+            // The slicer's Sync-1 convention is inverted; complement the preamble to acquire normal polarity.
+            symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
         }
         assert!(matches!(rx.frame.state, State::Fiw), "FLEX Sync 1 was not acquired");
 
