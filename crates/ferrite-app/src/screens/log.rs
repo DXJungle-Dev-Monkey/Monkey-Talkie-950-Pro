@@ -217,8 +217,8 @@ fn title(e: &Event, b: &mut Buf<24>, row: bool) {
     b.clear();
     match e.src {
         Src::Aprs | Src::Ais | Src::Gps => b.push(e.name.as_bytes()),
-        Src::Pocsag if !e.name.is_empty() => b.push(e.name.as_bytes()),
-        Src::Pocsag => {
+        Src::Pocsag | Src::P2000 if !e.name.is_empty() => b.push(e.name.as_bytes()),
+        Src::Pocsag | Src::P2000 => {
             let _ = if row { uwrite!(b, "{}", e.id) } else { uwrite!(b, "Capcode {}", e.id) };
         }
         Src::Same => b.push(same(e.text.as_bytes()).event.as_bytes()),
@@ -348,7 +348,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
             add("From", e.name.as_bytes());
             body = e.text.as_bytes();
         }
-        Src::Pocsag => {
+        Src::Pocsag | Src::P2000 => {
             if !e.name.is_empty() {
                 add("Capcode", ferrite_ui::v!(b, "{}", e.id)); // DEC-24.1: the name is the title
             }
@@ -427,7 +427,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
     }
     // The message itself, wrapped, under the rows.
     let y = y + 6;
-    if e.src == Src::Pocsag && e.part & crate::data::PART_LONG != 0 {
+    if e.src.is_pager() && e.part & crate::data::PART_LONG != 0 {
         return long_page(app, lcd, cx.store.data(), i, e, y); // DEC-4.5
     }
     note(app, lcd, body, y);
@@ -457,6 +457,7 @@ impl Event {
         match self.src {
             Src::Aprs => b"APRS message",
             Src::Pocsag => b"POCSAG pager",
+            Src::P2000 => b"P2000 FLEX pager",
             Src::Same => b"Weather alert (SAME)",
             Src::Dsc => b"Marine DSC",
             Src::Ais => b"AIS position",
