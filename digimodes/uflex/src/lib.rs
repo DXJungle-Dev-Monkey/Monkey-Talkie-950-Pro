@@ -534,10 +534,11 @@ mod tests {
         // BIW: first address at word 1, vectors at word 3.
         words[0] = codeword(3 << 10);
         words[1] = codeword(0x8000 + capcode);
-        words[3] = codeword((5 << 4) | (2 << 14) | (4 << 7)); // V=101, two message words, starts at word 4
-        words[4] = codeword(0); // non-fragmented message header
-        let text = (b'A' as u32) | ((b'B' as u32) << 7) | ((b'C' as u32) << 14);
-        words[5] = codeword(text);
+        words[3] = codeword((5 << 4) | (3 << 14) | (4 << 7)); // V=101, header plus two data words
+        words[4] = codeword(3 << 11); // K: complete alphanumeric message
+        let text = (b'X' as u32) | ((b'A' as u32) << 7) | ((b'B' as u32) << 14);
+        words[5] = codeword(text); // leading 7-bit signature is skipped on K messages
+        words[6] = codeword(b'C' as u32);
 
         let mut rx = Receiver::new();
         let mut found = None;
