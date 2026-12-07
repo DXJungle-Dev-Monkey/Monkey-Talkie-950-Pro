@@ -56,6 +56,9 @@ struct Frame {
     decoded: [u32; WORDS],
     good: [bool; WORDS],
     data_bit: usize,
+    page_address: usize,
+    page_vector: usize,
+    page_end: usize,
 }
 
 /// A bounded, per-capcode FLEX fragment reassembler. Storage is fixed so a
@@ -120,54 +123,54 @@ impl Reassembler {
         Self { slots: [Fragment::new(); FRAGMENTS], frame: 0, next_slot: 0 }
     }
 
-    fn on_frame(&mut self, mut emit: impl FnMut(&Message)) {
+    fn on_frame(&mut self) {
         self.frame = self.frame.wrapping_add(1);
-        for slot in &mut self.slots {
-            if slot.active && self.frame.wrapping_sub(slot.last_frame) > FRAGMENT_TIMEOUT {
-                let page = slot.page(true);
-                emit(&page);
-                slot.clear();
-            }
-        }
     }
 
-    fn accept(&mut self, message: Message, mut emit: impl FnMut(&Message)) {
+    fn expired(&mut self) -> Option<Message> {
+        let i = self.slots.iter().position(|slot| {
+            slot.active && self.frame.wrapping_sub(slot.last_frame) > FRAGMENT_TIMEOUT
+        })?;
+        let page = self.slots[i].page(true);
+        self.slots[i].clear();
+        Some(page)
+    }
+
+    fn accept(&mut self, message: Message) -> Option<Message> {
         if message.numeric {
-            emit(&message);
-            return;
+            return Some(message);
         }
         let initial = message.fragment == 3;
         let found = self.slots.iter().position(|slot| slot.active && slot.capcode == message.capcode && slot.number == message.number);
         if initial {
             if !message.continuation {
                 if let Some(i) = found { self.slots[i].clear(); }
-                emit(&message);
-                return;
+                return Some(message);
             }
-            let i = found.or_else(|| self.slots.iter().position(|slot| !slot.active)).unwrap_or_else(|| {
+            let free = self.slots.iter().position(|slot| !slot.active);
+            let evicted = if found.is_none() && free.is_none() {
                 let i = self.next_slot;
                 self.next_slot = (self.next_slot + 1) % FRAGMENTS;
                 let page = self.slots[i].page(true);
-                emit(&page);
-                i
-            });
+                self.slots[i].clear();
+                Some((i, page))
+            } else { None };
+            let i = found.or(free).or_else(|| evicted.map(|(i, _)| i)).unwrap();
             let slot = &mut self.slots[i];
             *slot = Fragment { active: true, capcode: message.capcode, number: message.number, next: 0, last_frame: self.frame, len: 0, truncated: false, text: [0; TEXT_MAX] };
             slot.append(&message.text[..message.len as usize]);
-            return;
+            return evicted.map(|(_, page)| page);
         }
 
         let Some(i) = found else {
-            // An orphan continuation is still useful to diagnose reception;
-            // make the missing prefix visible instead of silently shortening it.
+            // Keep an orphan continuation visible with an explicit missing-prefix marker.
             let mut page = message;
             let len = (page.len as usize).min(TEXT_MAX);
             let keep = len.min(TEXT_MAX - 3);
             page.text.copy_within(0..keep, 3);
             page.text[..3].copy_from_slice(b"...");
             page.len = (keep + 3) as u16;
-            emit(&page);
-            return;
+            return Some(page);
         };
 
         let slot = &mut self.slots[i];
@@ -179,15 +182,17 @@ impl Reassembler {
         slot.last_frame = self.frame;
         if !message.continuation {
             let page = slot.page(false);
-            emit(&page);
             slot.clear();
+            Some(page)
+        } else {
+            None
         }
     }
 }
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0 }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
     }
 
     fn begin(&mut self, inverted: bool) {
@@ -195,9 +200,12 @@ impl Frame {
         self.count = 0;
         self.inverted = inverted;
         self.fiw = 0;
+        self.page_address = 0;
+        self.page_vector = 0;
+        self.page_end = 0;
     }
 
-    fn symbol(&mut self, mut high: bool, found: &mut impl FnMut(Message), stats: &mut Stats, debug: bool) -> bool {
+    fn symbol(&mut self, mut high: bool, stats: &mut Stats, debug: bool) -> bool {
         if self.inverted { high = !high; }
         match self.state {
             State::Hunt => return false,
@@ -236,7 +244,7 @@ impl Frame {
                 self.data_bit += 1;
                 if self.data_bit == DATA_BITS {
                     if debug { stats.frames = stats.frames.saturating_add(1); }
-                    self.pages(found, stats, debug);
+                    self.prepare(stats, debug);
                     self.state = State::Hunt;
                     return true;
                 }
@@ -245,9 +253,12 @@ impl Frame {
         false
     }
 
-    fn pages(&mut self, found: &mut impl FnMut(Message), stats: &mut Stats, debug: bool) {
+    fn prepare(&mut self, stats: &mut Stats, debug: bool) {
         self.decoded.fill(0);
         self.good.fill(false);
+        self.page_address = 0;
+        self.page_vector = 0;
+        self.page_end = 0;
         for i in 0..WORDS {
             if let Some((w, corrected)) = decode_word(self.words[i]) {
                 self.decoded[i] = w;
@@ -264,43 +275,36 @@ impl Frame {
         let a = ((self.decoded[0] >> 8) & 3) as usize + 1;
         let v = ((self.decoded[0] >> 10) & 0x3F) as usize;
         if v < a || v + (v - a) > WORDS { return; }
+        self.page_address = a;
+        self.page_vector = v;
+        self.page_end = v;
+    }
 
-        for i in a..v {
-            let j = v + i - a;
+    /// Decode at most one address/vector pair. Callers drain this after the audio
+    /// sample path returns so message formatting never nests under demodulation.
+    fn next_page(&mut self, stats: &mut Stats, debug: bool) -> Option<Message> {
+        while self.page_address < self.page_end {
+            let i = self.page_address;
+            let j = self.page_vector;
+            self.page_address += 1;
+            self.page_vector += 1;
             if debug { stats.addresses = stats.addresses.saturating_add(1); }
             if !self.good[i] || !self.good[j] { continue; }
             if debug { stats.vectors = stats.vectors.saturating_add(1); }
             let address = self.decoded[i];
-            // P2000 uses the standard seven-digit short FLEX address.
-            if address == 0 || address == 0x1F_FFFF || address < 0x8001 || address > 0x1F_FFFF { continue; }
+            if address == 0 || address == 0x1F_FFFF || address < 0x8001 { continue; }
             let capcode = address - 0x8000;
             let vector = self.decoded[j];
-            // FLEX vector words carry message type, location and check bits; they do
-            // not use the POCSAG-style nibble checksum.
-            // FLEX raw vector: checksum[0..3], type[4..6], message start[7..13],
-            // message count/data[14..20].
-            match (vector >> 4) & 7 {
-                2 => {
-                    if let Some(m) = short_numeric(capcode, vector) {
-                        if debug { stats.messages = stats.messages.saturating_add(1); }
-                        found(m);
-                    }
-                }
-                3 | 4 | 7 => {
-                    if let Some(m) = numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good) {
-                        if debug { stats.messages = stats.messages.saturating_add(1); }
-                        found(m);
-                    }
-                }
-                5 => {
-                    if let Some(m) = alpha_page(capcode, vector, &self.decoded, &self.good) {
-                        if debug { stats.messages = stats.messages.saturating_add(1); }
-                        found(m);
-                    }
-                }
-                _ => {}
-            }
+            let message = match (vector >> 4) & 7 {
+                2 => short_numeric(capcode, vector),
+                3 | 4 | 7 => numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good),
+                5 => alpha_page(capcode, vector, &self.decoded, &self.good),
+                _ => None,
+            };
+            if message.is_some() && debug { stats.messages = stats.messages.saturating_add(1); }
+            if message.is_some() { return message; }
         }
+        None
     }
 }
 
@@ -338,14 +342,25 @@ impl Receiver {
 
     pub const fn stats(&self) -> Stats { self.stats }
 
+    /// Compatibility helper for tests and non-audio callers.
     pub fn push(&mut self, x: i16, mut found: impl FnMut(&Message)) {
+        self.push_sample(x);
+        while let Some(message) = self.take_message() {
+            found(&message);
+        }
+    }
+
+    /// Process one discriminator sample without invoking the page callback.
+    /// Keeping frame parsing and UI/event publication in separate calls avoids
+    /// stacking the large FLEX frame parser with the event queue callback.
+    #[inline(never)]
+    pub fn push_sample(&mut self, x: i16) {
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
         let high = (x as i32) >= dc;
         if self.last_high.is_some_and(|last| last != high) {
             let percent = self.phase.saturating_mul(100) / 2_400_000;
             let error = if percent < 50 { self.phase as i32 } else { self.phase as i32 - 2_400_000 };
-            // Same locked/unlocked loop gains as multimon-ng's FLEX demodulator.
             let gain = if matches!(self.frame.state, State::Hunt) { 50 } else { 45 };
             self.phase = (self.phase as i32 - error * gain / 1000).clamp(0, 2_399_999) as u32;
             self.crossed = true;
@@ -357,7 +372,7 @@ impl Receiver {
             self.ones += high as u8;
             self.samples += 1;
         }
-        self.phase += 160_000; // 100 * 24 kHz * 1600 baud / 24 kHz sample rate
+        self.phase += 160_000;
         if self.phase >= 2_400_000 {
             self.phase -= 2_400_000;
             let symbol = self.samples != 0 && self.ones * 2 >= self.samples;
@@ -378,22 +393,29 @@ impl Receiver {
                     self.no_crossing_symbols = 0;
                     if self.debug { self.stats.syncs = self.stats.syncs.saturating_add(1); }
                 }
+            } else if self.no_crossing_symbols > 100 && !matches!(self.frame.state, State::Data) {
+                self.frame.state = State::Hunt;
+                self.sync = 0;
+                self.no_crossing_symbols = 0;
+                if self.debug { self.stats.lost_syncs = self.stats.lost_syncs.saturating_add(1); }
             } else {
-                if self.no_crossing_symbols > 100 && !matches!(self.frame.state, State::Data) {
-                    self.frame.state = State::Hunt;
+                let frame_end = matches!(self.frame.state, State::Data) && self.frame.data_bit + 1 == DATA_BITS;
+                if frame_end { self.fragments.on_frame(); }
+                if self.frame.symbol(symbol, &mut self.stats, self.debug) {
                     self.sync = 0;
                     self.no_crossing_symbols = 0;
-                    if self.debug { self.stats.lost_syncs = self.stats.lost_syncs.saturating_add(1); }
-                } else {
-                    let frame_end = matches!(self.frame.state, State::Data) && self.frame.data_bit + 1 == DATA_BITS;
-                    if frame_end { self.fragments.on_frame(&mut found); }
-                    let (frame, fragments) = (&mut self.frame, &mut self.fragments);
-                    if frame.symbol(symbol, &mut |m| fragments.accept(m, &mut found), &mut self.stats, self.debug) {
-                        self.sync = 0;
-                        self.no_crossing_symbols = 0;
-                    }
                 }
             }
+        }
+    }
+
+    /// Return one completed page after sample processing has unwound.
+    #[inline(never)]
+    pub fn take_message(&mut self) -> Option<Message> {
+        if let Some(message) = self.fragments.expired() { return Some(message); }
+        loop {
+            let message = self.frame.next_page(&mut self.stats, self.debug)?;
+            if let Some(page) = self.fragments.accept(message) { return Some(page); }
         }
     }
 }
@@ -614,10 +636,9 @@ mod tests {
         frame.words[0] = codeword(2 << 10); // one address, vectors begin at word 2
         frame.words[1] = codeword(0x8000 + capcode);
         frame.words[2] = codeword((2 << 4) | (1 << 9) | (2 << 13) | (3 << 17));
-        let mut found = None;
         let mut stats = Stats::default();
-        frame.pages(&mut |m| found = Some(m), &mut stats, true);
-        let page = found.expect("short P2000 FLEX page");
+        frame.prepare(&mut stats, true);
+        let page = frame.next_page(&mut stats, true).expect("short P2000 FLEX page");
         assert_eq!(page.capcode, capcode);
         assert!(page.numeric);
         assert_eq!(&page.text[..page.len as usize], b"123");
@@ -687,9 +708,9 @@ mod tests {
         let mut last = Message { capcode: 2029579, numeric: false, len: 6, text: [0; TEXT_MAX], fragment: 0, continuation: false, number: 12 };
         last.text[..6].copy_from_slice(b" WORLD");
         let mut result = None;
-        r.accept(first, |m| result = Some(m.clone()));
+        result = r.accept(first);
         assert!(result.is_none(), "an incomplete fragment must wait for its continuation");
-        r.accept(last, |m| result = Some(m.clone()));
+        result = r.accept(last);
         let page = result.expect("joined FLEX page");
         assert_eq!(&page.text[..page.len as usize], b"HELLO WORLD");
     }
@@ -699,12 +720,12 @@ mod tests {
         let mut r = Reassembler::new();
         let mut first = Message { capcode: 2029583, numeric: false, len: 3, text: [0; TEXT_MAX], fragment: 3, continuation: true, number: 4 };
         first.text[..3].copy_from_slice(b"A1 ");
-        r.accept(first, |_| {});
+        let _ = r.accept(first);
         let mut result = None;
         for _ in 0..=FRAGMENT_TIMEOUT {
-            r.on_frame(|m| result = Some(m.clone()));
+            r.on_frame();
         }
-        let page = result.expect("timed-out fragment");
+        let page = r.expired().expect("timed-out fragment");
         assert_eq!(&page.text[..page.len as usize], b"...");
     }
 
