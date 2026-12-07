@@ -58,6 +58,10 @@ Download individual CHIRP-style CSV channel lists or the combined collection:
 
 Import using the CHIRP CSV option in Ferrite Console, if supported by your version. Back up your existing channels first. These presets have not yet been tested on the radio. CB, PMR, LPD and marine channels are marked receive-only. Amateur repeater entries are generic frequency presets, not a directory of active repeaters; check local band plans, offsets and access tones. Marine entries are conventional voice channels, not a complete national or international allocation list. Check local rules before use.
 
+## DX Jungle Web Flasher — coming soon
+
+The [Web Flasher landing page source](docs/index.html) is available in this repository. Browser flashing is not enabled yet. GitHub Pages must be configured to publish the `main` branch from `/docs`.
+
 ## Installation
 
 An experimental `.ffw` build can be generated through **Actions → Monkey Talkie firmware → Run workflow**. Download the `monkey-talkie-950-pro-unsigned` artifact from the completed run and install the firmware using Ferrite Console.
