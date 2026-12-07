@@ -5,8 +5,8 @@
 //! the wordmark, version and self-test shrink to its bottom line (BootC mock-up, less its small logo); a failed
 //! check still shows the logo screen, as the failure matters more.
 //!
-//! The logo screen shows the DX Jungle monkey badge and wordmark. [`draw_at`] and [`frame`] keep the splash
-//! stable while the checks finish; the owner card doesn't animate.
+//! The logo screen shows an animated DX Jungle wordmark. [`draw_at`] and [`frame`] keep the splash
+//! visible while the checks finish; the owner card doesn't animate.
 use crate::assets::*;
 
 use crate::gfx::{Align, Gfx, BG, LINE, RED, SUB, TEXT};
@@ -108,61 +108,35 @@ pub fn ends(t: u32, card: bool, done: bool, skip: bool, animating: bool) -> bool
 
 /// Keep the splash visible for the existing boot animation interval.
 pub const ANIM_MS: u32 = 1300;
-/// A small, theme-aware DX Jungle monkey badge built from scanline ellipses.
-fn oval(lcd: &mut dyn Panel, cx: i32, cy: i32, rx: i32, ry: i32, color: u16) {
-    let edge = rx * rx * ry * ry;
-    for dy in -ry..=ry {
-        let remain = edge - dy * dy * rx * rx;
-        let mut dx = rx;
-        while dx > 0 && dx * dx * ry * ry > remain {
-            dx -= 1;
-        }
-        lcd.fill(cx - dx, cy + dy, dx * 2 + 1, 1, color);
-    }
-}
-
-fn jungle_badge(lcd: &mut dyn Panel) {
+/// The DX Jungle wordmark, revealed from left to right during the splash.
+fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
     let bg = map_bg(BG);
-    let (green, ear, face, dark, muzzle) = (
-        ink_on(map(crate::gfx::GREEN), bg),
-        ink_on(map(LINE), bg),
-        ink_on(map(TEXT), bg),
-        ink_on(map(BG), bg),
-        ink_on(map(SUB), bg),
-    );
-    lcd.mask_hint(64, 28, 175, 139, green);
-    if lcd.text_only() {
-        return;
+    let green = ink_on(map(crate::gfx::GREEN), bg);
+    let white = ink_on(map(TEXT), bg);
+    let dx_w = crate::gfx::text4_width(b"DX", &NAME_26);
+    let jungle_w = crate::gfx::text4_width(b"Jungle", &NAME_26);
+    let gap = 7;
+    let x = (240 - dx_w - gap - jungle_w) / 2;
+    if !dx.is_empty() {
+        lcd.text4(x, 112, dx, &NAME_26, green, BG);
     }
-    // The mascot from the DX Jungle logo, fitted to the radio's 112 px logo box.
-    oval(lcd, 120, 84, 45, 45, green);
-    oval(lcd, 86, 78, 19, 20, ear);
-    oval(lcd, 154, 78, 19, 20, ear);
-    oval(lcd, 120, 87, 32, 38, face);
-    oval(lcd, 108, 79, 4, 6, dark);
-    oval(lcd, 132, 79, 4, 6, dark);
-    oval(lcd, 120, 100, 13, 9, muzzle);
-    for dx in -7i32..=7 {
-        let y = 102 + (dx * dx) / 18;
-        lcd.fill(120 + dx, y, 1, 2, dark);
-    }
-    for dx in -13i32..=13 {
-        let y = 54 + (dx * dx) / 24;
-        lcd.fill(120 + dx, y, 1, 2, ear);
+    if !jungle.is_empty() {
+        lcd.text4(x + dx_w + gap, 112, jungle, &NAME_26, white, BG);
     }
 }
 
-/// One stable frame of the DX Jungle splash; the boot task's screen flow stays unchanged.
+/// One animated DX Jungle splash frame.
 #[inline(never)]
-fn anim(lcd: &mut dyn Panel, _t: u32) {
-    jungle_badge(lcd);
-    lcd.text4_aligned(120, 166, Align::Center, b"DX JUNGLE", &UI_15B, TEXT, BG);
+fn anim(lcd: &mut dyn Panel, t: u32) {
+    let dx = if t < 160 { b"D" as &[u8] } else { b"DX" };
+    let jungle = if t < 420 { b"" as &[u8] } else if t < 700 { b"J" } else { b"Jungle" };
+    wordmark(lcd, dx, jungle);
 }
 
-/// The still DX Jungle logo on the boot screen.
+/// The still DX Jungle wordmark on the boot screen.
 #[inline(never)]
 fn still_logo(lcd: &mut dyn Panel) {
-    jungle_badge(lcd);
+    wordmark(lcd, b"DX", b"Jungle");
 }
 
 fn paint(lcd: &mut impl Panel, b: &BootInfo, full: bool) {
@@ -182,7 +156,6 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
             anim(lcd, t);
         } else {
             still_logo(lcd);
-            lcd.text4_aligned(120, 166, Align::Center, b"DX JUNGLE", &UI_15B, TEXT, BG);
         }
         lcd.text4_aligned(120, 187, Align::Center, b"MONKEY TALKIE 950 PRO", &UI_12B, SUB, BG);
         lcd.text4_aligned(120, 209, Align::Center, b.version.as_bytes(), &UI_12, SUB, BG);
@@ -287,8 +260,7 @@ mod tests {
         draw(&mut fb, &b);
         assert!(count(&fb, 276, 298, RED) > 50, "the check's line in red");
         assert!((298..320).flat_map(|y| (0..240).map(move |x| (x, y))).any(|(x, y)| fb.at(x, y) != BG), "any key: continue");
-        assert_ne!(fb.at(120, 40), BG, "the DX Jungle badge");
-        assert_ne!(fb.at(120, 87), BG, "the monkey face");
+        assert!((70..150).any(|y| (0..240).any(|x| { let p = fb.at(x, y); p != map_bg(BG) && p != 0 })), "DX Jungle wordmark");
     }
 
     /// BOOT-9.1: with every check fine, the logo screen's foot says "Press # for help" (a line of text there).
@@ -320,21 +292,21 @@ mod tests {
         assert_eq!(&up[..n], b"VA7FER-9");
     }
 
-    /// The DX Jungle logo replaces Ferrite's spinner and stays visible for the splash interval.
+    /// The wordmark reveals progressively, then remains stable in the final frame.
     #[test]
-    fn jungle_logo_is_stable_through_the_splash() {
+    fn jungle_wordmark_animates_to_a_stable_final_frame() {
         for theme in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(theme);
             let b = info(None, &[]);
-            let (mut still, mut splash) = (FrameBuffer::new(), FrameBuffer::new());
-            draw(&mut still, &b);
-            for t in [0, 700, ANIM_MS] {
-                draw_at(&mut splash, &b, t);
-                assert!(still.px == splash.px, "theme {theme}, frame {t}: the DX Jungle splash is stable");
-                assert_ne!(splash.at(120, 40), BG, "the badge is visible");
-                frame(&mut splash, &b, t);
-                assert!(still.px == splash.px, "theme {theme}, tick {t}: the frame stays still");
-            }
+            let (mut start, mut middle, mut final_frame, mut late) =
+                (FrameBuffer::new(), FrameBuffer::new(), FrameBuffer::new(), FrameBuffer::new());
+            draw_at(&mut start, &b, 0);
+            draw_at(&mut middle, &b, 500);
+            draw_at(&mut final_frame, &b, ANIM_MS);
+            draw_at(&mut late, &b, ANIM_MS + 300);
+            assert_ne!(start.px, middle.px, "theme {theme}: the wordmark reveals");
+            assert_ne!(middle.px, final_frame.px, "theme {theme}: Jungle finishes revealing");
+            assert!(final_frame.px == late.px, "theme {theme}: final wordmark stays stable");
         }
         crate::theme::set(crate::theme::DARK);
     }
