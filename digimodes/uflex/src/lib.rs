@@ -344,7 +344,8 @@ mod tests {
         assert_eq!(v & 0x7F, 9); // message begins at word 9
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
-        for wi in 9..12 {
+        good[9] = true; // message header
+        for wi in 10..13 {
             words[wi] = (b'1' as u32) | ((b'6' as u32) << 7) | ((b'9' as u32) << 14);
             good[wi] = true;
         }
