@@ -137,9 +137,6 @@ impl Frame {
 pub struct Receiver {
     sample: u32,
     dc: i32,
-    audio: [i16; SPS],
-    audio_at: usize,
-    audio_sum: i32,
     sync: [u64; SPS],
     locked: Option<usize>,
     frame: Frame,
@@ -149,21 +146,14 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { sample: 0, dc: 0, audio: [0; SPS], audio_at: 0, audio_sum: 0, sync: [0; SPS], locked: None, frame: Frame::new() }
+        Self { sample: 0, dc: 0, sync: [0; SPS], locked: None, frame: Frame::new() }
     }
 
     pub fn push(&mut self, x: i16, mut found: impl FnMut(Message)) {
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
-        // Integrate a full FLEX symbol instead of slicing one possibly noisy sample.
-        // The 15 possible symbol phases below then select the correct 15-sample window.
-        self.audio_sum += x as i32 - self.audio[self.audio_at] as i32;
-        self.audio[self.audio_at] = x;
-        self.audio_at = (self.audio_at + 1) % SPS;
-        // The 15-sample window is centered seven samples before its newest sample.
-        // Keep the phase index tied to that center so lock and FIW start at the same symbol.
-        let idx = (self.sample as usize + SPS - SPS / 2) % SPS;
-        let high = self.audio_sum >= dc * SPS as i32;
+        let idx = self.sample as usize % SPS;
+        let high = (x as i32) >= dc;
         if let Some(p) = self.locked {
             if idx == p && self.frame.symbol(high, &mut found) {
                 self.locked = None;
@@ -293,7 +283,7 @@ mod tests {
             let protocol_bit = (sync >> bit) & 1 != 0;
             symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
         }
-        assert!(rx.locked.is_some(), "FLEX symbol window did not lock");
+        assert!(rx.locked.is_some(), "FLEX Sync 1 was not acquired");
         assert!(matches!(rx.frame.state, State::Fiw), "Sync 1 did not enter FIW");
 
         // FIW: 16 dotting symbols, then a valid BCH codeword. FLEX FIW validity
@@ -305,7 +295,7 @@ mod tests {
         for bit in 0..32 {
             symbol(&mut rx, fiw & (1 << bit) != 0, &mut found, &mut found_count);
         }
-        assert!(matches!(rx.frame.state, State::Sync2), "FIW did not validate: phase {:?}, count {}, FIW {:08x}", rx.locked, rx.frame.count, rx.frame.fiw);
+        assert!(matches!(rx.frame.state, State::Sync2), "FIW did not validate");
 
         // Sync 2 is 25 ms at 1600 symbols/s: 40 symbols.
         for bit in 0..SYNC2_SYMBOLS {
