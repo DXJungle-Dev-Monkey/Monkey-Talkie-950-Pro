@@ -136,10 +136,9 @@ impl Frame {
                             }
                         }
                         if m.len != 0 { found(m); }
-                    } else {
-                        // Tone-only/metadata short vectors carry no message text.
-                        found(Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] });
                     }
+                    // t=01 and t=10 carry source/number metadata, not page text;
+                    // reserved and metadata vectors must not become blank events.
                 }
                 3 | 4 | 7 => {
                     if let Some(m) = numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good) { found(m); }
@@ -255,22 +254,25 @@ fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good:
     let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
     let mut nibble = 0u8;
     let mut bits = 0u8;
+    let mut nibble_good = true;
     // The first two bits are K; numbered numeric messages then have a
     // 10-bit message number before their first BCD digit.
     let mut skip = if kind == 4 { 12u8 } else { 2u8 };
     for wi in start..start + count {
         for bit in 0..21 {
             if skip > 0 { skip -= 1; continue; }
-            nibble |= (((if good[wi] { words[wi] } else { 0x15 }) >> bit) & 1) as u8 << bits;
+            nibble |= ((((words[wi] >> bit) & 1) as u8) & (good[wi] as u8)) << bits;
+            nibble_good &= good[wi];
             bits += 1;
             if bits == 4 {
-                let ch = alphabet[nibble as usize];
+                let ch = if nibble_good { alphabet[nibble as usize] } else { b'?' };
                 if ch != b' ' && (out.len as usize) < TEXT_MAX {
                     out.text[out.len as usize] = ch;
                     out.len += 1;
                 }
                 nibble = 0;
                 bits = 0;
+                nibble_good = true;
             }
         }
     }
@@ -393,12 +395,14 @@ mod tests {
         let mut good = [false; WORDS];
         // K bits followed by BCD nibbles 10 through 15.
         let mut word = 0u32;
-        for (i, n) in (10u32..=14).enumerate() {
+        for (i, n) in (10u32..=13).enumerate() {
             word |= n << (2 + 4 * i as u32);
         }
         words[4] = word;
+        words[5] = 15 << 2;
         good[4] = true;
-        let v = (3u32 << 4) | (4 << 7); // V=011, data starts at word 4, one word
+        good[5] = true;
+        let v = (3u32 << 4) | (1 << 14) | (4 << 7); // V=011, two words
         let m = numeric_page(7, v, 3, &words, &good).unwrap();
         assert_eq!(&m.text[..m.len as usize], b".U-][");
     }
