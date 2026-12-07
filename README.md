@@ -44,6 +44,20 @@ This fork is based on Ferrite for the Radtel RT-950 Pro and equivalent hardware,
 
 Build instructions are available in [DEVELOPING.md](DEVELOPING.md).
 
+## Channel presets — CSV downloads
+
+Download individual CHIRP-style CSV channel lists or the combined collection:
+
+- [PMR446.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/PMR446.csv)
+- [CB-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/CB-EU.csv)
+- [LPD433.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/LPD433.csv)
+- [Amateur-2m-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-2m-EU.csv)
+- [Amateur-70cm-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-70cm-EU.csv)
+- [Marine-VHF-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Marine-VHF-EU.csv)
+- [All-Channels-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/All-Channels-EU.csv)
+
+Import using the CHIRP CSV option in Ferrite Console, if supported by your version. Back up your existing channels first. These presets have not yet been tested on the radio. CB, PMR, LPD and marine channels are marked receive-only. Amateur repeater entries are generic frequency presets, not a directory of active repeaters; check local band plans, offsets and access tones. Marine entries are conventional voice channels, not a complete national or international allocation list. Check local rules before use.
+
 ## Installation
 
 An experimental `.ffw` build can be generated through **Actions → Monkey Talkie firmware → Run workflow**. Download the `monkey-talkie-950-pro-unsigned` artifact from the completed run and install the firmware using Ferrite Console.
