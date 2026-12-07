@@ -9,13 +9,29 @@
 pub const RATE_HZ: u32 = 24_000;
 pub const BAUD: u16 = 1_600;
 pub const TEXT_MAX: usize = 240;
-const SPS: usize = 15;
 const MODE: u16 = 0x870C;
 const MARKER: u32 = 0xA6C6_AAAA;
 const WORDS: usize = 88;
 const DATA_BITS: usize = WORDS * 32;
 const FIW_SYMBOLS: usize = 48;
 const SYNC2_SYMBOLS: usize = 40;
+const FRAGMENTS: usize = 8;
+const FRAGMENT_TIMEOUT: u32 = 128;
+
+/// Cheap counters used by the optional Console diagnostics. No formatting or
+/// logging happens in the sample callback.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub frames: u32,
+    pub syncs: u32,
+    pub lost_syncs: u32,
+    pub codewords: u32,
+    pub corrected: u32,
+    pub uncorrectable: u32,
+    pub addresses: u32,
+    pub vectors: u32,
+    pub messages: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -23,6 +39,9 @@ pub struct Message {
     pub numeric: bool,
     pub len: u16,
     pub text: [u8; TEXT_MAX],
+    fragment: u8,
+    continuation: bool,
+    number: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -39,6 +58,130 @@ struct Frame {
     data_bit: usize,
 }
 
+/// A bounded, per-capcode FLEX fragment reassembler. Storage is fixed so a
+/// busy pager channel cannot allocate or stall the DSP task.
+#[derive(Clone, Copy)]
+struct Fragment {
+    active: bool,
+    capcode: u32,
+    number: u8,
+    next: u8,
+    last_frame: u32,
+    len: u16,
+    truncated: bool,
+    text: [u8; TEXT_MAX],
+}
+
+impl Fragment {
+    const fn new() -> Self {
+        Self { active: false, capcode: 0, number: 0, next: 0, last_frame: 0, len: 0, truncated: false, text: [0; TEXT_MAX] }
+    }
+
+    fn clear(&mut self) {
+        self.active = false;
+        self.len = 0;
+        self.text.fill(0);
+    }
+
+    fn append(&mut self, text: &[u8]) {
+        for &ch in text {
+            if self.len as usize >= TEXT_MAX { self.truncated = true; break; }
+            self.text[self.len as usize] = ch;
+            self.len += 1;
+        }
+    }
+
+    fn page(&self, truncated: bool) -> Message {
+        let mut page = Message {
+            capcode: self.capcode, numeric: false, len: self.len, text: self.text,
+            fragment: 3, continuation: false, number: self.number,
+        };
+        if truncated || self.truncated {
+            let end = (page.len as usize).min(TEXT_MAX);
+            if end >= 3 {
+                page.text[end - 3..end].copy_from_slice(b"...");
+            } else {
+                page.text[..3].copy_from_slice(b"...");
+                page.len = 3;
+            }
+        }
+        page
+    }
+}
+
+struct Reassembler {
+    slots: [Fragment; FRAGMENTS],
+    frame: u32,
+    next_slot: usize,
+}
+
+impl Reassembler {
+    const fn new() -> Self {
+        Self { slots: [Fragment::new(); FRAGMENTS], frame: 0, next_slot: 0 }
+    }
+
+    fn on_frame(&mut self, mut emit: impl FnMut(Message)) {
+        self.frame = self.frame.wrapping_add(1);
+        for slot in &mut self.slots {
+            if slot.active && self.frame.wrapping_sub(slot.last_frame) > FRAGMENT_TIMEOUT {
+                emit(slot.page(true));
+                slot.clear();
+            }
+        }
+    }
+
+    fn accept(&mut self, message: Message, mut emit: impl FnMut(Message)) {
+        if message.numeric {
+            emit(message);
+            return;
+        }
+        let initial = message.fragment == 3;
+        let found = self.slots.iter().position(|slot| slot.active && slot.capcode == message.capcode && slot.number == message.number);
+        if initial {
+            if !message.continuation {
+                if let Some(i) = found { self.slots[i].clear(); }
+                emit(message);
+                return;
+            }
+            let i = found.or_else(|| self.slots.iter().position(|slot| !slot.active)).unwrap_or_else(|| {
+                let i = self.next_slot;
+                self.next_slot = (self.next_slot + 1) % FRAGMENTS;
+                emit(self.slots[i].page(true));
+                i
+            });
+            let slot = &mut self.slots[i];
+            *slot = Fragment { active: true, capcode: message.capcode, number: message.number, next: 0, last_frame: self.frame, len: 0, truncated: false, text: [0; TEXT_MAX] };
+            slot.append(&message.text[..message.len as usize]);
+            return;
+        }
+
+        let Some(i) = found else {
+            // An orphan continuation is still useful to diagnose reception;
+            // make the missing prefix visible instead of silently shortening it.
+            let mut page = message;
+            let len = (page.len as usize).min(TEXT_MAX);
+            let keep = len.min(TEXT_MAX - 3);
+            page.text.copy_within(0..keep, 3);
+            page.text[..3].copy_from_slice(b"...");
+            page.len = (keep + 3) as u16;
+            emit(page);
+            return;
+        };
+
+        let slot = &mut self.slots[i];
+        if message.fragment != slot.next {
+            slot.append(b"<...>");
+        }
+        slot.append(&message.text[..message.len as usize]);
+        slot.next = (message.fragment + 1) % 3;
+        slot.last_frame = self.frame;
+        if !message.continuation {
+            emit(slot.page(false));
+            slot.clear();
+        }
+    }
+}
+
 impl Frame {
     const fn new() -> Self {
         Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0 }
@@ -51,7 +194,7 @@ impl Frame {
         self.fiw = 0;
     }
 
-    fn symbol(&mut self, mut high: bool, found: &mut impl FnMut(Message)) -> bool {
+    fn symbol(&mut self, mut high: bool, found: &mut impl FnMut(Message), stats: &mut Stats, debug: bool) -> bool {
         if self.inverted { high = !high; }
         match self.state {
             State::Hunt => return false,
@@ -62,7 +205,11 @@ impl Frame {
                     if high { self.fiw |= 0x8000_0000; }
                 }
                 if self.count == FIW_SYMBOLS as u16 {
-                    if decode_word(self.fiw).is_none() { self.state = State::Hunt; return true }
+                    if decode_word(self.fiw).is_none() {
+                        if debug { stats.lost_syncs = stats.lost_syncs.saturating_add(1); }
+                        self.state = State::Hunt;
+                        return true
+                    }
                     // FIW is protected by the FLEX BCH codeword. The FLEX message/vector
                     // checksum is not a nibble-sum check on this word.
                     self.state = State::Sync2;
@@ -85,7 +232,8 @@ impl Frame {
                 if high { self.words[wi] |= 1 << bi; }
                 self.data_bit += 1;
                 if self.data_bit == DATA_BITS {
-                    self.pages(found);
+                    if debug { stats.frames = stats.frames.saturating_add(1); }
+                    self.pages(found, stats, debug);
                     self.state = State::Hunt;
                     return true;
                 }
@@ -94,13 +242,19 @@ impl Frame {
         false
     }
 
-    fn pages(&mut self, found: &mut impl FnMut(Message)) {
+    fn pages(&mut self, found: &mut impl FnMut(Message), stats: &mut Stats, debug: bool) {
         self.decoded.fill(0);
         self.good.fill(false);
         for i in 0..WORDS {
-            if let Some((w, _)) = decode_word(self.words[i]) {
+            if let Some((w, corrected)) = decode_word(self.words[i]) {
                 self.decoded[i] = w;
                 self.good[i] = true;
+                if debug {
+                    stats.codewords = stats.codewords.saturating_add(1);
+                    stats.corrected = stats.corrected.saturating_add((corrected != 0) as u32);
+                }
+            } else if debug {
+                stats.uncorrectable = stats.uncorrectable.saturating_add(1);
             }
         }
         if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF { return; }
@@ -110,7 +264,9 @@ impl Frame {
 
         for i in a..v {
             let j = v + i - a;
+            if debug { stats.addresses = stats.addresses.saturating_add(1); }
             if !self.good[i] || !self.good[j] { continue; }
+            if debug { stats.vectors = stats.vectors.saturating_add(1); }
             let address = self.decoded[i];
             // P2000 uses the standard seven-digit short FLEX address.
             if address == 0 || address == 0x1F_FFFF || address < 0x8001 || address > 0x1F_FFFF { continue; }
@@ -122,13 +278,22 @@ impl Frame {
             // message count/data[14..20].
             match (vector >> 4) & 7 {
                 2 => {
-                    if let Some(m) = short_numeric(capcode, vector) { found(m); }
+                    if let Some(m) = short_numeric(capcode, vector) {
+                        if debug { stats.messages = stats.messages.saturating_add(1); }
+                        found(m);
+                    }
                 }
                 3 | 4 | 7 => {
-                    if let Some(m) = numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good) { found(m); }
+                    if let Some(m) = numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good) {
+                        if debug { stats.messages = stats.messages.saturating_add(1); }
+                        found(m);
+                    }
                 }
                 5 => {
-                    if let Some(m) = alpha_page(capcode, vector, &self.decoded, &self.good) { found(m); }
+                    if let Some(m) = alpha_page(capcode, vector, &self.decoded, &self.good) {
+                        if debug { stats.messages = stats.messages.saturating_add(1); }
+                        found(m);
+                    }
                 }
                 _ => {}
             }
@@ -136,43 +301,97 @@ impl Frame {
     }
 }
 
-/// One audio sample. Sync is searched at each of the 15 possible 1600-baud
-/// sample phases; after lock, symbols are sampled at the chosen phase.
+/// One audio sample. A fixed-point timing loop recovers the 1600-baud symbol
+/// clock and votes across the middle 80% of each symbol (multimon-ng's PLL
+/// approach), instead of sampling one fixed ADC position for the whole frame.
 pub struct Receiver {
-    sample: u32,
     dc: i32,
-    sync: [u64; SPS],
-    locked: Option<usize>,
+    phase: u32,
+    last_high: Option<bool>,
+    crossed: bool,
+    no_crossing_symbols: u8,
+    ones: u8,
+    samples: u8,
+    sync: u64,
     frame: Frame,
+    fragments: Reassembler,
+    stats: Stats,
+    debug: bool,
 }
 
 impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { sample: 0, dc: 0, sync: [0; SPS], locked: None, frame: Frame::new() }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats::default(), debug: false }
     }
+
+    pub fn set_debug(&mut self, on: bool) {
+        if self.debug != on {
+            self.debug = on;
+            self.stats = Stats::default();
+        }
+    }
+
+    pub const fn stats(&self) -> Stats { self.stats }
 
     pub fn push(&mut self, x: i16, mut found: impl FnMut(Message)) {
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
-        let idx = self.sample as usize % SPS;
         let high = (x as i32) >= dc;
-        if let Some(p) = self.locked {
-            if idx == p && self.frame.symbol(high, &mut found) {
-                self.locked = None;
-                self.sync.fill(0);
+        if self.last_high.is_some_and(|last| last != high) {
+            let percent = self.phase.saturating_mul(100) / 2_400_000;
+            let error = if percent < 50 { self.phase as i32 } else { self.phase as i32 - 2_400_000 };
+            // Same locked/unlocked loop gains as multimon-ng's FLEX demodulator.
+            let gain = if matches!(self.frame.state, State::Hunt) { 50 } else { 45 };
+            self.phase = (self.phase as i32 - error * gain / 1000).clamp(0, 2_399_999) as u32;
+            self.crossed = true;
+        }
+        self.last_high = Some(high);
+
+        let percent = self.phase.saturating_mul(100) / 2_400_000;
+        if (10..90).contains(&percent) {
+            self.ones += high as u8;
+            self.samples += 1;
+        }
+        self.phase += 160_000; // 100 * 24 kHz * 1600 baud / 24 kHz sample rate
+        if self.phase >= 2_400_000 {
+            self.phase -= 2_400_000;
+            let symbol = self.samples != 0 && self.ones * 2 >= self.samples;
+            self.ones = 0;
+            self.samples = 0;
+            if self.crossed {
+                self.no_crossing_symbols = 0;
+            } else {
+                self.no_crossing_symbols = self.no_crossing_symbols.saturating_add(1);
             }
-        } else {
-            let reg = (self.sync[idx] << 1) | ((!high) as u64);
-            self.sync[idx] = reg;
-            if let Some(inv) = sync_match(reg) {
-                self.frame.begin(inv);
-                self.locked = Some(idx);
-                self.sync.fill(0);
+            self.crossed = false;
+
+            if matches!(self.frame.state, State::Hunt) {
+                self.sync = (self.sync << 1) | ((!symbol) as u64);
+                if let Some(inv) = sync_match(self.sync) {
+                    self.frame.begin(inv);
+                    self.sync = 0;
+                    self.no_crossing_symbols = 0;
+                    if self.debug { self.stats.syncs = self.stats.syncs.saturating_add(1); }
+                }
+            } else {
+                if self.no_crossing_symbols > 100 {
+                    self.frame.state = State::Hunt;
+                    self.sync = 0;
+                    self.no_crossing_symbols = 0;
+                    if self.debug { self.stats.lost_syncs = self.stats.lost_syncs.saturating_add(1); }
+                } else {
+                    let frame_end = matches!(self.frame.state, State::Data) && self.frame.data_bit + 1 == DATA_BITS;
+                    if frame_end { self.fragments.on_frame(&mut found); }
+                    let (frame, fragments) = (&mut self.frame, &mut self.fragments);
+                    if frame.symbol(symbol, &mut |m| fragments.accept(m, &mut found), &mut self.stats, self.debug) {
+                        self.sync = 0;
+                        self.no_crossing_symbols = 0;
+                    }
+                }
             }
         }
-        self.sample = self.sample.wrapping_add(1);
     }
 }
 
@@ -202,7 +421,7 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
     start += 1;
     count -= 1;
     if start + count > WORDS { return None; }
-    let mut out = Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] };
+    let mut out = Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX], fragment: ((header >> 11) & 3) as u8, continuation: (header >> 10) & 1 != 0, number: ((header >> 13) & 0x3F) as u8 };
     let mut ended = false;
     for (k, wi) in (start..start + count).enumerate() {
         // Keep word positions even when BCH cannot repair a word. Breaking here
@@ -232,7 +451,7 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
 
 fn short_numeric(capcode: u32, vector: u32) -> Option<Message> {
     if (vector >> 7) & 3 != 0 { return None; }
-    let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
+    let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX], fragment: 3, continuation: false, number: 0 };
     let alphabet = b"0123456789.U -][";
     for shift in [9, 13, 17] {
         let ch = alphabet[((vector >> shift) & 0xF) as usize];
@@ -249,7 +468,7 @@ fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good:
     let count = ((vector >> 14) & 7) as usize + 1;
     if start + count > WORDS { return None; }
     let alphabet = b"0123456789.U -][";
-    let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
+    let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX], fragment: 3, continuation: false, number: 0 };
     let mut nibble = 0u8;
     let mut bits = 0u8;
     let mut nibble_good = true;
@@ -281,6 +500,17 @@ fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SPS: usize = 15;
+
+    fn put_bcd(words: &mut [u32; WORDS], start: usize, pos: usize, value: u8) {
+        for i in 0..4 {
+            let at = pos + i;
+            if value & (1 << i) != 0 {
+                words[start + at / 21] |= 1 << (at % 21);
+            }
+        }
+    }
 
     #[test]
     fn p2000_flex_frame_reaches_page_callback() {
@@ -318,8 +548,7 @@ mod tests {
             let protocol_bit = (sync >> bit) & 1 != 0;
             symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
         }
-        assert!(rx.locked.is_some(), "FLEX Sync 1 was not acquired");
-        assert!(matches!(rx.frame.state, State::Fiw), "Sync 1 did not enter FIW");
+        assert!(matches!(rx.frame.state, State::Fiw), "FLEX Sync 1 was not acquired");
 
         // FIW: 16 dotting symbols, then a valid BCH codeword. FLEX FIW validity
         // is the BCH result; its information bits are not nibble-checksummed.
@@ -381,11 +610,13 @@ mod tests {
         frame.decoded[2] = (2 << 4) | (1 << 9) | (2 << 13) | (3 << 17);
         frame.good[0..3].fill(true);
         let mut found = None;
-        frame.pages(&mut |m| found = Some(m));
+        let mut stats = Stats::default();
+        frame.pages(&mut |m| found = Some(m), &mut stats, true);
         let page = found.expect("short P2000 FLEX page");
         assert_eq!(page.capcode, capcode);
         assert!(page.numeric);
         assert_eq!(&page.text[..page.len as usize], b"123");
+        assert_eq!((stats.addresses, stats.vectors, stats.messages), (1, 1, 1));
         assert!(short_numeric(42, (2 << 4) | (1 << 7)).is_none());
     }
 
@@ -393,20 +624,15 @@ mod tests {
     fn numeric_bcd_alphabet_includes_period_and_brackets() {
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
-        // K bits followed by BCD nibbles for '.', 'U', '-', ']' and '['.
-        let mut word = 0u32;
-        for (i, n) in (10u32..=13).enumerate() {
-            word |= n << (2 + 4 * i as u32);
+        // K bits followed by BCD nibbles for '.', 'U', space, '-', ']' and '['.
+        for (i, n) in (10u8..=15).enumerate() {
+            put_bcd(&mut words, 4, 2 + i * 4, n);
         }
-        // The fifth nibble crosses the 21-bit information-word boundary.
-        word |= 6 << 18;
-        words[4] = word;
-        words[5] = 1 | (15 << 1);
         good[4] = true;
         good[5] = true;
         let v = (3u32 << 4) | (1 << 14) | (4 << 7); // V=011, two words
         let m = numeric_page(7, v, 3, &words, &good).unwrap();
-        assert_eq!(&m.text[..m.len as usize], b".U-][");
+        assert_eq!(&m.text[..m.len as usize], b".U -][");
     }
 
     #[test]
@@ -414,8 +640,9 @@ mod tests {
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
         // 2 K bits + 10 message-number bits + BCD nibbles 1, 2, 3.
-        words[4] = (1 << 12) | (2 << 16) | (1 << 20);
-        words[5] = 3; // remaining bits of the third nibble cross the word boundary
+        put_bcd(&mut words, 4, 12, 1);
+        put_bcd(&mut words, 4, 16, 2);
+        put_bcd(&mut words, 4, 20, 3);
         good[4] = true;
         good[5] = true;
         let v = (7u32 << 4) | (1 << 14) | (4 << 7);
@@ -442,6 +669,41 @@ mod tests {
     }
 
     #[test]
+    fn alpha_fragments_join_by_capcode_and_message_number() {
+        let mut r = Reassembler::new();
+        let mut first = Message { capcode: 2029579, numeric: false, len: 5, text: [0; TEXT_MAX], fragment: 3, continuation: true, number: 12 };
+        first.text[..5].copy_from_slice(b"HELLO");
+        let mut last = Message { capcode: 2029579, numeric: false, len: 6, text: [0; TEXT_MAX], fragment: 0, continuation: false, number: 12 };
+        last.text[..6].copy_from_slice(b" WORLD");
+        let mut result = None;
+        r.accept(first, |m| result = Some(m));
+        assert!(result.is_none(), "an incomplete fragment must wait for its continuation");
+        r.accept(last, |m| result = Some(m));
+        let page = result.expect("joined FLEX page");
+        assert_eq!(&page.text[..page.len as usize], b"HELLO WORLD");
+    }
+
+    #[test]
+    fn expired_alpha_fragment_is_marked_partial() {
+        let mut r = Reassembler::new();
+        let mut first = Message { capcode: 2029583, numeric: false, len: 3, text: [0; TEXT_MAX], fragment: 3, continuation: true, number: 4 };
+        first.text[..3].copy_from_slice(b"A1 ");
+        r.accept(first, |_| {});
+        let mut result = None;
+        for _ in 0..=FRAGMENT_TIMEOUT {
+            r.on_frame(|m| result = Some(m));
+        }
+        let page = result.expect("timed-out fragment");
+        assert_eq!(&page.text[..page.len as usize], b"...");
+    }
+
+    #[test]
+    fn temporary_group_address_range_maps_to_capcodes() {
+        assert_eq!(0x1F_7800 - 0x8000, 2_029_568);
+        assert_eq!(0x1F_780F - 0x8000, 2_029_583);
+    }
+
+    #[test]
     fn p2000_sync_and_inverted_sync_are_recognized() {
         let reg = ((MODE as u64) << 48) | ((MARKER as u64) << 16) | (!MODE as u16 as u64);
         assert_eq!(sync_match(reg), Some(false));
@@ -458,3 +720,4 @@ mod tests {
     }
 
 }
+

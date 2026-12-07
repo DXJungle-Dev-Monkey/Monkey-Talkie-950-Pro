@@ -28,6 +28,7 @@ pub mod ssb;
 pub mod stuck;
 pub mod dcs;
 pub mod decoders;
+pub mod flexdiag;
 pub mod dtmfrx;
 #[cfg(feature = "bench")]
 pub mod fskbench;
@@ -124,3 +125,4 @@ mod build_tests {
         assert_eq!(super::build(), super::BUILD);
     }
 }
+
