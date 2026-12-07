@@ -376,7 +376,7 @@ impl Receiver {
                     if self.debug { self.stats.syncs = self.stats.syncs.saturating_add(1); }
                 }
             } else {
-                if self.no_crossing_symbols > 100 {
+                if self.no_crossing_symbols > 100 && !matches!(self.frame.state, State::Data) {
                     self.frame.state = State::Hunt;
                     self.sync = 0;
                     self.no_crossing_symbols = 0;
