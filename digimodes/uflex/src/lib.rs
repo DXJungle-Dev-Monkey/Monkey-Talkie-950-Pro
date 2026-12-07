@@ -255,7 +255,7 @@ fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good:
     let mut nibble_good = true;
     // The first two bits are K; numbered numeric messages then have a
     // 10-bit message number before their first BCD digit.
-    let mut skip = if kind == 4 { 12u8 } else { 2u8 };
+    let mut skip = if kind == 7 { 12u8 } else { 2u8 };
     for wi in start..start + count {
         for bit in 0..21 {
             if skip > 0 { skip -= 1; continue; }
@@ -374,26 +374,26 @@ mod tests {
 
     #[test]
     fn short_message_vector_uses_subtype_and_payload_wire_positions() {
-        let v = (2u32 << 4) | (0 << 7) | (1 << 9) | (2 << 13) | (3 << 17);
-        let mut words = [0u32; WORDS];
-        let mut good = [false; WORDS];
-        // A short vector is decoded in pages(), but this assertion pins the
-        // independently parsed payload layout against accidental low-bit use.
-        assert_eq!((v >> 4) & 7, 2);
-        assert_eq!((v >> 7) & 3, 0);
-        assert_eq!(((v >> 9) & 0xF, (v >> 13) & 0xF, (v >> 17) & 0xF), (1, 2, 3));
-        let page = short_numeric(42, v).unwrap();
-        assert_eq!(page.capcode, 42);
+        let capcode = 2_029_579u32;
+        let mut frame = Frame::new();
+        frame.decoded[0] = (1 << 8) | (2 << 10); // one address, vectors begin at word 2
+        frame.decoded[1] = 0x8000 + capcode;
+        frame.decoded[2] = (2 << 4) | (1 << 9) | (2 << 13) | (3 << 17);
+        frame.good[0..3].fill(true);
+        let mut found = None;
+        frame.pages(&mut |m| found = Some(m));
+        let page = found.expect("short P2000 FLEX page");
+        assert_eq!(page.capcode, capcode);
+        assert!(page.numeric);
         assert_eq!(&page.text[..page.len as usize], b"123");
         assert!(short_numeric(42, (2 << 4) | (1 << 7)).is_none());
-        let _ = (&mut words, &mut good);
     }
 
     #[test]
     fn numeric_bcd_alphabet_includes_period_and_brackets() {
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
-        // K bits followed by BCD nibbles 10 through 15.
+        // K bits followed by BCD nibbles for '.', 'U', '-', ']' and '['.
         let mut word = 0u32;
         for (i, n) in (10u32..=13).enumerate() {
             word |= n << (2 + 4 * i as u32);
@@ -416,8 +416,8 @@ mod tests {
         // 2 K bits + 10 message-number bits + BCD nibbles 1, 2, 3.
         words[4] = (1 << 12) | (2 << 16) | (3 << 20);
         good[4] = true;
-        let v = (4u32 << 4) | (4 << 7);
-        let m = numeric_page(7, v, 4, &words, &good).unwrap();
+        let v = (7u32 << 4) | (4 << 7);
+        let m = numeric_page(7, v, 7, &words, &good).unwrap();
         assert_eq!(&m.text[..m.len as usize], b"123");
     }
 
