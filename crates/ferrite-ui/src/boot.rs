@@ -129,7 +129,7 @@ fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
 #[inline(never)]
 fn anim(lcd: &mut dyn Panel, t: u32) {
     let dx = if t < 160 { b"D" as &[u8] } else { b"DX" };
-    let jungle = if t < 420 { b"" as &[u8] } else if t < 700 { b"J" } else { b"Jungle" };
+    let jungle = if t < 420 { b"" as &[u8] } else if t < 700 { b"J" as &[u8] } else { b"Jungle" };
     wordmark(lcd, dx, jungle);
 }
 
