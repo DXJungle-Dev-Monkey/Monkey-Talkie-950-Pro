@@ -33,7 +33,7 @@ pub struct Stats {
     pub messages: u32,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub capcode: u32,
     pub numeric: bool,
@@ -120,19 +120,20 @@ impl Reassembler {
         Self { slots: [Fragment::new(); FRAGMENTS], frame: 0, next_slot: 0 }
     }
 
-    fn on_frame(&mut self, mut emit: impl FnMut(Message)) {
+    fn on_frame(&mut self, mut emit: impl FnMut(&Message)) {
         self.frame = self.frame.wrapping_add(1);
         for slot in &mut self.slots {
             if slot.active && self.frame.wrapping_sub(slot.last_frame) > FRAGMENT_TIMEOUT {
-                emit(slot.page(true));
+                let page = slot.page(true);
+                emit(&page);
                 slot.clear();
             }
         }
     }
 
-    fn accept(&mut self, message: Message, mut emit: impl FnMut(Message)) {
+    fn accept(&mut self, message: Message, mut emit: impl FnMut(&Message)) {
         if message.numeric {
-            emit(message);
+            emit(&message);
             return;
         }
         let initial = message.fragment == 3;
@@ -140,13 +141,14 @@ impl Reassembler {
         if initial {
             if !message.continuation {
                 if let Some(i) = found { self.slots[i].clear(); }
-                emit(message);
+                emit(&message);
                 return;
             }
             let i = found.or_else(|| self.slots.iter().position(|slot| !slot.active)).unwrap_or_else(|| {
                 let i = self.next_slot;
                 self.next_slot = (self.next_slot + 1) % FRAGMENTS;
-                emit(self.slots[i].page(true));
+                let page = self.slots[i].page(true);
+                emit(&page);
                 i
             });
             let slot = &mut self.slots[i];
@@ -176,7 +178,8 @@ impl Reassembler {
         slot.next = (message.fragment + 1) % 3;
         slot.last_frame = self.frame;
         if !message.continuation {
-            emit(slot.page(false));
+            let page = slot.page(false);
+            emit(&page);
             slot.clear();
         }
     }
@@ -335,7 +338,7 @@ impl Receiver {
 
     pub const fn stats(&self) -> Stats { self.stats }
 
-    pub fn push(&mut self, x: i16, mut found: impl FnMut(Message)) {
+    pub fn push(&mut self, x: i16, mut found: impl FnMut(&Message)) {
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
         let high = (x as i32) >= dc;
@@ -524,7 +527,7 @@ mod tests {
             for _ in 0..SPS {
                 rx.push(sample, |m| {
                     *count += 1;
-                    *found = Some(m);
+                    *found = Some(m.clone());
                 });
             }
         }
@@ -684,9 +687,9 @@ mod tests {
         let mut last = Message { capcode: 2029579, numeric: false, len: 6, text: [0; TEXT_MAX], fragment: 0, continuation: false, number: 12 };
         last.text[..6].copy_from_slice(b" WORLD");
         let mut result = None;
-        r.accept(first, |m| result = Some(m));
+        r.accept(first, |m| result = Some(m.clone()));
         assert!(result.is_none(), "an incomplete fragment must wait for its continuation");
-        r.accept(last, |m| result = Some(m));
+        r.accept(last, |m| result = Some(m.clone()));
         let page = result.expect("joined FLEX page");
         assert_eq!(&page.text[..page.len as usize], b"HELLO WORLD");
     }
@@ -699,7 +702,7 @@ mod tests {
         r.accept(first, |_| {});
         let mut result = None;
         for _ in 0..=FRAGMENT_TIMEOUT {
-            r.on_frame(|m| result = Some(m));
+            r.on_frame(|m| result = Some(m.clone()));
         }
         let page = result.expect("timed-out fragment");
         assert_eq!(&page.text[..page.len as usize], b"...");

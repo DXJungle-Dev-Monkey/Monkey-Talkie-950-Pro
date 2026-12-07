@@ -204,8 +204,11 @@ fn push_dsc<F: FnMut(Found)>(d: &mut Dsc, block: &[i16], found: &mut F) {
 fn push_flex<F: FnMut(Page)>(d: &mut Flex, block: &[i16], found: &mut F) {
     let debug = crate::flexdiag::enabled();
     d.set_debug(debug);
-    let mut page = |m: uflex::Message| {
-        found(Page { capcode: m.capcode, baud: 1600, function: 0, numeric: m.numeric, len: m.len.min(PAGE_TEXT as u16) as u8, text: m.text });
+    let mut page = |m: &uflex::Message| {
+        let len = (m.len as usize).min(PAGE_TEXT);
+        let mut text = [0; PAGE_TEXT];
+        text[..len].copy_from_slice(&m.text[..len]);
+        found(Page { capcode: m.capcode, baud: 1600, function: 0, numeric: m.numeric, len: len as u8, text });
     };
     for &sample in block {
         d.push(sample, &mut page);
