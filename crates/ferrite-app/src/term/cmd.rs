@@ -1701,8 +1701,12 @@ pub fn run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, line: &[u8], lo
     let mut t = Toks::new(line);
     // Decision 347: a user build has no line commands (Console uses the records); the compiler drops them.
     if !cfg!(feature = "line-cmds") {
-        if !loading && matches!(t.next()?, Some(Tok::Word(w)) if same(w, b"flex")) {
-            return flex_diag(&mut t).map_err(|_| t.e);
+        if !loading {
+            match t.next() {
+                Ok(Some(Tok::Word(w))) if same(w, b"flex") => return flex_diag(&mut t).map_err(|_| t.e),
+                Ok(_) => {}
+                Err(No) => return Err(t.e),
+            }
         }
         let _ = no!(t, "Line commands: not in this build.");
         return Err(t.e);
