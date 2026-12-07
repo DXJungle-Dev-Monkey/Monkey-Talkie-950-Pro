@@ -5,8 +5,7 @@
 //! the wordmark, version and self-test shrink to its bottom line (BootC mock-up, less its small logo); a failed
 //! check still shows the logo screen, as the failure matters more.
 //!
-//! The logo screen shows an animated DX Jungle wordmark. [`draw_at`] and [`frame`] keep the splash
-//! visible while the checks finish; the owner card doesn't animate.
+//! The logo screen shows the complete DX Jungle wordmark from the first frame; the owner card doesn't animate.
 use crate::assets::*;
 
 use crate::gfx::{Align, Gfx, BG, LINE, RED, SUB, TEXT};
@@ -127,10 +126,8 @@ fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
 
 /// One animated DX Jungle splash frame.
 #[inline(never)]
-fn anim(lcd: &mut dyn Panel, t: u32) {
-    let dx = if t < 160 { b"D" as &[u8] } else { b"DX" };
-    let jungle = if t < 420 { b"" as &[u8] } else if t < 700 { b"J" as &[u8] } else { b"Jungle" };
-    wordmark(lcd, dx, jungle);
+fn anim(lcd: &mut dyn Panel, _t: u32) {
+    wordmark(lcd, b"DX", b"Jungle");
 }
 
 /// The still DX Jungle wordmark on the boot screen.
@@ -292,21 +289,19 @@ mod tests {
         assert_eq!(&up[..n], b"VA7FER-9");
     }
 
-    /// The wordmark reveals progressively, then remains stable in the final frame.
+    /// The complete wordmark is visible on the first splash draw and remains stable.
     #[test]
-    fn jungle_wordmark_animates_to_a_stable_final_frame() {
+    fn jungle_wordmark_is_complete_and_stable() {
         for theme in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(theme);
             let b = info(None, &[]);
-            let (mut start, mut middle, mut final_frame, mut late) =
-                (FrameBuffer::new(), FrameBuffer::new(), FrameBuffer::new(), FrameBuffer::new());
-            draw_at(&mut start, &b, 0);
-            draw_at(&mut middle, &b, 500);
-            draw_at(&mut final_frame, &b, ANIM_MS);
-            draw_at(&mut late, &b, ANIM_MS + 300);
-            assert_ne!(start.px, middle.px, "theme {theme}: the wordmark reveals");
-            assert_ne!(middle.px, final_frame.px, "theme {theme}: Jungle finishes revealing");
-            assert!(final_frame.px == late.px, "theme {theme}: final wordmark stays stable");
+            let mut still = FrameBuffer::new();
+            draw(&mut still, &b);
+            for t in [0, 100, 500, ANIM_MS] {
+                let mut splash = FrameBuffer::new();
+                draw_at(&mut splash, &b, t);
+                assert!(still.px == splash.px, "theme {theme}, frame {t}: full wordmark is present immediately");
+            }
         }
         crate::theme::set(crate::theme::DARK);
     }
