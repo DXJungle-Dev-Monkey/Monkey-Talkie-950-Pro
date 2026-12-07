@@ -122,23 +122,7 @@ impl Frame {
             // message count/data[14..20].
             match (vector >> 4) & 7 {
                 2 => {
-                    // FLEX V=010: t is bits 7-8; t=00 carries three BCD digits
-                    // in bits 9-20. The low four check bits are not the subtype.
-                    let subtype = (vector >> 7) & 3;
-                    if subtype == 0 {
-                        let mut m = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
-                        for shift in [9, 13, 17] {
-                            let d = ((vector >> shift) & 0xF) as usize;
-                            let ch = b"0123456789.U -]["[d];
-                            if ch != b' ' {
-                                m.text[m.len as usize] = ch;
-                                m.len += 1;
-                            }
-                        }
-                        if m.len != 0 { found(m); }
-                    }
-                    // t=01 and t=10 carry source/number metadata, not page text;
-                    // reserved and metadata vectors must not become blank events.
+                    if let Some(m) = short_numeric(capcode, vector) { found(m); }
                 }
                 3 | 4 | 7 => {
                     if let Some(m) = numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good) { found(m); }
@@ -246,6 +230,20 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
     Some(out)
 }
 
+fn short_numeric(capcode: u32, vector: u32) -> Option<Message> {
+    if (vector >> 7) & 3 != 0 { return None; }
+    let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
+    let alphabet = b"0123456789.U -][";
+    for shift in [9, 13, 17] {
+        let ch = alphabet[((vector >> shift) & 0xF) as usize];
+        out.text[out.len as usize] = ch;
+        out.len += 1;
+    }
+    // A three-space t=00 vector is a tone-only alert, not text padding.
+    while out.len != 0 && out.text[out.len as usize - 1] == b' ' { out.len -= 1; }
+    Some(out)
+}
+
 fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
     let start = ((vector >> 7) & 0x7F) as usize;
     let count = ((vector >> 14) & 7) as usize + 1;
@@ -276,6 +274,7 @@ fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good:
             }
         }
     }
+    while out.len != 0 && out.text[out.len as usize - 1] == b' ' { out.len -= 1; }
     Some(out)
 }
 
@@ -383,10 +382,11 @@ mod tests {
         assert_eq!((v >> 4) & 7, 2);
         assert_eq!((v >> 7) & 3, 0);
         assert_eq!(((v >> 9) & 0xF, (v >> 13) & 0xF, (v >> 17) & 0xF), (1, 2, 3));
-        let digits = [((v >> 9) & 0xF) as usize, ((v >> 13) & 0xF) as usize, ((v >> 17) & 0xF) as usize];
-        assert_eq!(digits.map(|d| b"0123456789.U -]["[d]), *b"123");
-        words[0] = 0;
-        good[0] = true;
+        let page = short_numeric(42, v).unwrap();
+        assert_eq!(page.capcode, 42);
+        assert_eq!(&page.text[..page.len as usize], b"123");
+        assert!(short_numeric(42, (2 << 4) | (1 << 7)).is_none());
+        let _ = (&mut words, &mut good);
     }
 
     #[test]
@@ -398,8 +398,10 @@ mod tests {
         for (i, n) in (10u32..=13).enumerate() {
             word |= n << (2 + 4 * i as u32);
         }
+        // The fifth nibble crosses the 21-bit information-word boundary.
+        word |= 6 << 18;
         words[4] = word;
-        words[5] = 15 << 2;
+        words[5] = 1 | (15 << 1);
         good[4] = true;
         good[5] = true;
         let v = (3u32 << 4) | (1 << 14) | (4 << 7); // V=011, two words
