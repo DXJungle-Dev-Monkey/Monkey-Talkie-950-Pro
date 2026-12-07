@@ -8,7 +8,7 @@
 //! The logo screen shows the complete DX Jungle wordmark from the first frame; the owner card doesn't animate.
 use crate::assets::*;
 
-use crate::gfx::{Align, Gfx, BG, LINE, RED, SUB, TEXT};
+use crate::gfx::{blend, text4_width, text_row, Align, Gfx, RleAt, BG, LINE, RED, SUB, TEXT};
 use crate::panel::Panel;
 use crate::theme::map_bg;
 use crate::text::Buf;
@@ -107,20 +107,45 @@ pub fn ends(t: u32, card: bool, done: bool, skip: bool, animating: bool) -> bool
 
 /// Keep the splash visible for the existing boot animation interval.
 pub const ANIM_MS: u32 = 1300;
+/// Draw text in fixed brand colours, bypassing Ferrite's theme colour mapping.
+fn brand_text(lcd: &mut dyn Panel, x: i32, baseline: i32, s: &[u8], f: &'static crate::font4::Font4, fg: u16) {
+    if s.is_empty() { return; }
+    let width = text4_width(s, f);
+    let top = baseline - f.ascent as i32;
+    let bottom = top + f.line_h as i32;
+    let x0 = x.max(0);
+    let x1 = (x + width).min(240);
+    let y0 = top.max(0);
+    let y1 = bottom.min(320);
+    if x1 <= x0 || y1 <= y0 { return; }
+    let bg = crate::gfx::BLACK;
+    let mut lut = [0u16; 16];
+    for (a, colour) in lut.iter_mut().enumerate() {
+        *colour = blend(bg, fg, a as u8);
+    }
+    lcd.window(x0, y0, x1 - 1, y1 - 1);
+    lcd.text_style(f, fg, bg);
+    lcd.text_hint(x0, y0, x1 - 1, y1 - 1, s);
+    if lcd.text_only() { return; }
+    let mut line = [0u16; 240];
+    let mut rle = RleAt::default();
+    for row in y0..y1 {
+        text_row(&mut line[..(x1 - x0) as usize], &lut, s, f, x, x0, baseline, row, &mut rle);
+        lcd.push_buf(&line[..(x1 - x0) as usize]);
+    }
+}
+
 /// The fixed DX Jungle brand wordmark: jungle green and white on black, independent of the selected UI theme.
 fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
-    let bg = crate::gfx::BLACK;
-    let accent = crate::gfx::GREEN;
-    let text = crate::gfx::WHITE;
-    let dx_w = crate::gfx::text4_width(b"DX", &NAME_26);
-    let jungle_w = crate::gfx::text4_width(b"Jungle", &NAME_26);
+    let dx_w = text4_width(b"DX", &NAME_26);
+    let jungle_w = text4_width(b"Jungle", &NAME_26);
     let gap = 7;
     let x = (240 - dx_w - gap - jungle_w) / 2;
     if !dx.is_empty() {
-        lcd.text4(x, 112, dx, &NAME_26, accent, bg);
+        brand_text(lcd, x, 112, dx, &NAME_26, crate::gfx::GREEN);
     }
     if !jungle.is_empty() {
-        lcd.text4(x + dx_w + gap, 112, jungle, &NAME_26, text, bg);
+        brand_text(lcd, x + dx_w + gap, 112, jungle, &NAME_26, crate::gfx::WHITE);
     }
 }
 
@@ -258,6 +283,19 @@ mod tests {
         assert!(count(&fb, 276, 298, RED) > 50, "the check's line in red");
         assert!((298..320).flat_map(|y| (0..240).map(move |x| (x, y))).any(|(x, y)| fb.at(x, y) != BG), "any key: continue");
         assert!((70..150).any(|y| (0..240).any(|x| { let p = fb.at(x, y); p != map_bg(BG) && p != 0 })), "DX Jungle wordmark");
+    }
+
+    #[test]
+    fn wordmark_colours_ignore_every_theme() {
+        let ok = [Check { label: "Flash", value: "", state: State::Ok }];
+        for theme in 0..=crate::theme::COLOR {
+            crate::theme::set(theme);
+            let mut fb = FrameBuffer::new();
+            draw(&mut fb, &info(None, &ok));
+            assert!(count(&fb, 80, 140, crate::gfx::GREEN) > 0, "green DX in theme {theme}");
+            assert!(count(&fb, 80, 140, crate::gfx::WHITE) > 0, "white Jungle in theme {theme}");
+        }
+        crate::theme::set(crate::theme::DARK);
     }
 
     /// BOOT-9.1: with every check fine, the logo screen's foot says "Press # for help" (a line of text there).
