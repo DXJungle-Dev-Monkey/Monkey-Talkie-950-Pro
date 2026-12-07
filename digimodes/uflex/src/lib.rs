@@ -376,7 +376,7 @@ mod tests {
     fn short_message_vector_uses_subtype_and_payload_wire_positions() {
         let capcode = 2_029_579u32;
         let mut frame = Frame::new();
-        frame.decoded[0] = (1 << 8) | (2 << 10); // one address, vectors begin at word 2
+        frame.decoded[0] = 2 << 10; // one address, vectors begin at word 2
         frame.decoded[1] = 0x8000 + capcode;
         frame.decoded[2] = (2 << 4) | (1 << 9) | (2 << 13) | (3 << 17);
         frame.good[0..3].fill(true);
@@ -414,9 +414,11 @@ mod tests {
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
         // 2 K bits + 10 message-number bits + BCD nibbles 1, 2, 3.
-        words[4] = (1 << 12) | (2 << 16) | (3 << 20);
+        words[4] = (1 << 12) | (2 << 16) | (1 << 20);
+        words[5] = 3; // remaining bits of the third nibble cross the word boundary
         good[4] = true;
-        let v = (7u32 << 4) | (4 << 7);
+        good[5] = true;
+        let v = (7u32 << 4) | (1 << 14) | (4 << 7);
         let m = numeric_page(7, v, 7, &words, &good).unwrap();
         assert_eq!(&m.text[..m.len as usize], b"123");
     }
