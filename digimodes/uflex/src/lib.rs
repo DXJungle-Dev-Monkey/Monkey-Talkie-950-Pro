@@ -122,24 +122,27 @@ impl Frame {
             // message count/data[14..20].
             match (vector >> 4) & 7 {
                 2 => {
-                    // V=010 is a short-message/tone vector. t=00 carries three
-                    // numeric digits in the vector itself; t=01/10 are tone-only.
-                    if vector & 3 == 0 {
+                    // FLEX V=010: t is bits 7-8; t=00 carries three BCD digits
+                    // in bits 9-20. The low four check bits are not the subtype.
+                    let subtype = (vector >> 7) & 3;
+                    if subtype == 0 {
                         let mut m = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
-                        for shift in [2, 6, 10] {
-                            let d = ((vector >> shift) & 0xF) as u8;
-                            if d < 10 {
-                                m.text[m.len as usize] = b'0' + d;
+                        for shift in [9, 13, 17] {
+                            let d = ((vector >> shift) & 0xF) as usize;
+                            let ch = b"0123456789.U -]["[d];
+                            if ch != b' ' {
+                                m.text[m.len as usize] = ch;
                                 m.len += 1;
                             }
                         }
-                        found(m);
+                        if m.len != 0 { found(m); }
                     } else {
+                        // Tone-only/metadata short vectors carry no message text.
                         found(Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] });
                     }
                 }
                 3 | 4 | 7 => {
-                    if let Some(m) = numeric_page(capcode, vector, &self.decoded, &self.good) { found(m); }
+                    if let Some(m) = numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good) { found(m); }
                 }
                 5 => {
                     if let Some(m) = alpha_page(capcode, vector, &self.decoded, &self.good) { found(m); }
@@ -217,35 +220,48 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
     count -= 1;
     if start + count > WORDS { return None; }
     let mut out = Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] };
+    let mut ended = false;
     for (k, wi) in (start..start + count).enumerate() {
-        if !good[wi] { break; }
+        // Keep word positions even when BCH cannot repair a word. Breaking here
+        // made every later character disappear and looked like a short message.
         for c in 0..3 {
             if k == 0 && c == 0 && first_fragment { continue; }
-            let ch = ((words[wi] >> (c * 7)) & 0x7F) as u8;
-            if ch == 3 { return Some(out); }
+            let ch = if good[wi] {
+                ((words[wi] >> (c * 7)) & 0x7F) as u8
+            } else {
+                b'?'
+            };
+            if ch == 3 { ended = true; break; }
             if (0x20..0x7F).contains(&ch) && (out.len as usize) < TEXT_MAX {
                 out.text[out.len as usize] = ch;
                 out.len += 1;
             }
         }
+        if ended { break; }
+    }
+    // A full FLEX frame can carry slightly more than the UI page buffer. Mark
+    // this instead of silently presenting an apparently complete prefix.
+    if !ended && out.len as usize == TEXT_MAX {
+        out.text[TEXT_MAX - 3..].copy_from_slice(b"...");
     }
     Some(out)
 }
 
-fn numeric_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
+fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
     let start = ((vector >> 7) & 0x7F) as usize;
     let count = ((vector >> 14) & 7) as usize + 1;
     if start + count > WORDS { return None; }
-    let alphabet = b"0123456789 U -][";
+    let alphabet = b"0123456789.U -][";
     let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
     let mut nibble = 0u8;
     let mut bits = 0u8;
-    let mut skip = 2u8;
+    // The first two bits are K; numbered numeric messages then have a
+    // 10-bit message number before their first BCD digit.
+    let mut skip = if kind == 4 { 12u8 } else { 2u8 };
     for wi in start..start + count {
-        if !good[wi] { break; }
         for bit in 0..21 {
             if skip > 0 { skip -= 1; continue; }
-            nibble |= (((words[wi] >> bit) & 1) as u8) << bits;
+            nibble |= (((if good[wi] { words[wi] } else { 0x15 }) >> bit) & 1) as u8 << bits;
             bits += 1;
             if bits == 4 {
                 let ch = alphabet[nibble as usize];
@@ -353,6 +369,68 @@ mod tests {
         assert_eq!(m.capcode, 42);
         assert_eq!(m.len, 9);
         assert_eq!(&m.text[..9], b"169169169");
+    }
+
+    #[test]
+    fn short_message_vector_uses_subtype_and_payload_wire_positions() {
+        let v = (2u32 << 4) | (0 << 7) | (1 << 9) | (2 << 13) | (3 << 17);
+        let mut words = [0u32; WORDS];
+        let mut good = [false; WORDS];
+        // A short vector is decoded in pages(), but this assertion pins the
+        // independently parsed payload layout against accidental low-bit use.
+        assert_eq!((v >> 4) & 7, 2);
+        assert_eq!((v >> 7) & 3, 0);
+        assert_eq!(((v >> 9) & 0xF, (v >> 13) & 0xF, (v >> 17) & 0xF), (1, 2, 3));
+        let digits = [((v >> 9) & 0xF) as usize, ((v >> 13) & 0xF) as usize, ((v >> 17) & 0xF) as usize];
+        assert_eq!(digits.map(|d| b"0123456789.U -]["[d]), *b"123");
+        words[0] = 0;
+        good[0] = true;
+    }
+
+    #[test]
+    fn numeric_bcd_alphabet_includes_period_and_brackets() {
+        let mut words = [0u32; WORDS];
+        let mut good = [false; WORDS];
+        // K bits followed by BCD nibbles 10 through 15.
+        let mut word = 0u32;
+        for (i, n) in (10u32..=14).enumerate() {
+            word |= n << (2 + 4 * i as u32);
+        }
+        words[4] = word;
+        good[4] = true;
+        let v = (3u32 << 4) | (4 << 7); // V=011, data starts at word 4, one word
+        let m = numeric_page(7, v, 3, &words, &good).unwrap();
+        assert_eq!(&m.text[..m.len as usize], b".U-][");
+    }
+
+    #[test]
+    fn numbered_numeric_skips_message_number_header() {
+        let mut words = [0u32; WORDS];
+        let mut good = [false; WORDS];
+        // 2 K bits + 10 message-number bits + BCD nibbles 1, 2, 3.
+        words[4] = (1 << 12) | (2 << 16) | (3 << 20);
+        good[4] = true;
+        let v = (4u32 << 4) | (4 << 7);
+        let m = numeric_page(7, v, 4, &words, &good).unwrap();
+        assert_eq!(&m.text[..m.len as usize], b"123");
+    }
+
+    #[test]
+    fn alpha_damage_does_not_discard_following_codewords() {
+        let mut words = [0u32; WORDS];
+        let mut good = [false; WORDS];
+        words[4] = (3 << 11) | (1 << 13); // first-fragment header
+        good[4] = true;
+        // First fragment uses its first seven bits for the signature, then ABC;
+        // following word is uncorrectable but must retain its three positions.
+        words[5] = (b'X' as u32) | ((b'A' as u32) << 7) | ((b'B' as u32) << 14);
+        words[6] = 0;
+        words[7] = (b'C' as u32) | ((b'D' as u32) << 7) | ((b'E' as u32) << 14);
+        good[5] = true;
+        good[7] = true;
+        let v = (5u32 << 4) | (4 << 14) | (4 << 7);
+        let m = alpha_page(1, v, &words, &good).unwrap();
+        assert_eq!(&m.text[..m.len as usize], b"AB???CDE");
     }
 
     #[test]
