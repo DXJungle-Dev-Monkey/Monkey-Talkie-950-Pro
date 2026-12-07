@@ -137,6 +137,9 @@ impl Frame {
 pub struct Receiver {
     sample: u32,
     dc: i32,
+    audio: [i16; SPS],
+    audio_at: usize,
+    audio_sum: i32,
     sync: [u64; SPS],
     locked: Option<usize>,
     frame: Frame,
@@ -146,14 +149,19 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { sample: 0, dc: 0, sync: [0; SPS], locked: None, frame: Frame::new() }
+        Self { sample: 0, dc: 0, audio: [0; SPS], audio_at: 0, audio_sum: 0, sync: [0; SPS], locked: None, frame: Frame::new() }
     }
 
     pub fn push(&mut self, x: i16, mut found: impl FnMut(Message)) {
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
+        // Integrate a full FLEX symbol instead of slicing one possibly noisy sample.
+        // The 15 possible symbol phases below then select the correct 15-sample window.
+        self.audio_sum += x as i32 - self.audio[self.audio_at] as i32;
+        self.audio[self.audio_at] = x;
+        self.audio_at = (self.audio_at + 1) % SPS;
         let idx = self.sample as usize % SPS;
-        let high = (x as i32) >= dc;
+        let high = self.audio_sum >= dc * SPS as i32;
         if let Some(p) = self.locked {
             if idx == p && self.frame.symbol(high, &mut found) {
                 self.locked = None;
