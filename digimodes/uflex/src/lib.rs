@@ -160,7 +160,9 @@ impl Receiver {
         self.audio_sum += x as i32 - self.audio[self.audio_at] as i32;
         self.audio[self.audio_at] = x;
         self.audio_at = (self.audio_at + 1) % SPS;
-        let idx = self.sample as usize % SPS;
+        // The 15-sample window is centered seven samples before its newest sample.
+        // Keep the phase index tied to that center so lock and FIW start at the same symbol.
+        let idx = (self.sample as usize + SPS - SPS / 2) % SPS;
         let high = self.audio_sum >= dc * SPS as i32;
         if let Some(p) = self.locked {
             if idx == p && self.frame.symbol(high, &mut found) {
