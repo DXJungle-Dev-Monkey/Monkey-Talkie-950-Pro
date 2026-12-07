@@ -148,12 +148,12 @@ impl App {
             self.pages_hidden = self.pages_hidden.saturating_add(1);
             return None;
         }
-        let s = &self.set;
+        let p2000_mode = self.set.p2000_mode;
         let slot = self.pager_slot(live).unwrap_or(0);
-        let freq = if s.p2000_mode { s.p2000_freq } else { s.pocsag_freq };
+        let freq = if p2000_mode { self.set.p2000_freq } else { self.set.pocsag_freq };
         let mut head = Buf::<20>::new();
         // DEC-24.1: the name in the capcode's place
-        let prefix: &[u8] = if s.p2000_mode { b"P2000 " } else { b"POCSAG " };
+        let prefix: &[u8] = if p2000_mode { b"P2000 " } else { b"POCSAG " };
         match &name {
             Some(n) => {
                 head.push(prefix);
@@ -172,7 +172,7 @@ impl App {
         self.last_page_name = name.unwrap_or_default();
         // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
         let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
-        let src = if s.p2000_mode { Src::P2000 } else { Src::Pocsag };
+        let src = if p2000_mode { Src::P2000 } else { Src::Pocsag };
         Some(Event { part, src, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
     }
 
@@ -241,6 +241,10 @@ mod tests {
         t.app.set.pocsag_cap = 42;
         assert!(t.app.pager_hit(&page(1_234_567, b"NOT FOR US"), &live, &crate::sample::Sample::new()).is_none(), "filtered");
         assert!(t.app.pager_hit(&page(42, b""), &live, &crate::sample::Sample::new()).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
+        t.app.set.p2000_mode = true;
+        let p2000 = t.app.pager_hit(&page(314_159, b"TEST P2000 EVENT"), &live, &crate::sample::Sample::new()).expect("P2000 logged");
+        assert_eq!(p2000.src, crate::data::Src::P2000, "FLEX pages get the P2000 event source");
+        assert!(p2000.src.is_pager(), "P2000 remains included in pager counters and read actions");
     }
 
     /// DEC-4.2: tone-only pages, and pages without a letter or digit, are dropped (no toast, no record, counted as
