@@ -344,8 +344,10 @@ mod tests {
         assert_eq!(v & 0x7F, 9); // message begins at word 9
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
-        words[9] = (b'1' as u32) | ((b'6' as u32) << 7) | ((b'9' as u32) << 14);
-        good[9] = true;
+        for wi in 9..12 {
+            words[wi] = (b'1' as u32) | ((b'6' as u32) << 7) | ((b'9' as u32) << 14);
+            good[wi] = true;
+        }
         let m = alpha_page(42, v, &words, &good).unwrap();
         assert_eq!(m.capcode, 42);
         assert_eq!(m.len, 9);
