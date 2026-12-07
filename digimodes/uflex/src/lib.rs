@@ -148,18 +148,19 @@ impl Reassembler {
                 return Some(message);
             }
             let free = self.slots.iter().position(|slot| !slot.active);
-            let evicted = if found.is_none() && free.is_none() {
+            let (i, evicted) = if found.is_none() && free.is_none() {
                 let i = self.next_slot;
                 self.next_slot = (self.next_slot + 1) % FRAGMENTS;
                 let page = self.slots[i].page(true);
                 self.slots[i].clear();
-                Some((i, page))
-            } else { None };
-            let i = found.or(free).or_else(|| evicted.map(|(i, _)| i)).unwrap();
+                (i, Some(page))
+            } else {
+                (found.or(free).unwrap(), None)
+            };
             let slot = &mut self.slots[i];
             *slot = Fragment { active: true, capcode: message.capcode, number: message.number, next: 0, last_frame: self.frame, len: 0, truncated: false, text: [0; TEXT_MAX] };
             slot.append(&message.text[..message.len as usize]);
-            return evicted.map(|(_, page)| page);
+            return evicted;
         }
 
         let Some(i) = found else {
@@ -707,11 +708,8 @@ mod tests {
         first.text[..5].copy_from_slice(b"HELLO");
         let mut last = Message { capcode: 2029579, numeric: false, len: 6, text: [0; TEXT_MAX], fragment: 0, continuation: false, number: 12 };
         last.text[..6].copy_from_slice(b" WORLD");
-        let mut result = None;
-        result = r.accept(first);
-        assert!(result.is_none(), "an incomplete fragment must wait for its continuation");
-        result = r.accept(last);
-        let page = result.expect("joined FLEX page");
+        assert!(r.accept(first).is_none(), "an incomplete fragment must wait for its continuation");
+        let page = r.accept(last).expect("joined FLEX page");
         assert_eq!(&page.text[..page.len as usize], b"HELLO WORLD");
     }
 
@@ -721,7 +719,6 @@ mod tests {
         let mut first = Message { capcode: 2029583, numeric: false, len: 3, text: [0; TEXT_MAX], fragment: 3, continuation: true, number: 4 };
         first.text[..3].copy_from_slice(b"A1 ");
         let _ = r.accept(first);
-        let mut result = None;
         for _ in 0..=FRAGMENT_TIMEOUT {
             r.on_frame();
         }
