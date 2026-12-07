@@ -166,7 +166,7 @@ impl Reassembler {
             page.text.copy_within(0..keep, 3);
             page.text[..3].copy_from_slice(b"...");
             page.len = (keep + 3) as u16;
-            emit(page);
+            emit(&page);
             return;
         };
 
