@@ -138,8 +138,17 @@ impl Aprs {
         let on = app.aprs_on();
         let send = app.aprs_sending();
         let paused = app.auto_tx_paused(); // TX-51: HF mode, the scope, the counter, tone search, the satellite screen
-        let decode = on || kiss_on || app.aprs_flag_decode(); // APRS-22
-        let kind = if decode { DecoderKind::Afsk } else if app.pager_wanted(live) && app.settings().p2000_mode { DecoderKind::Flex } else { DecoderKind::Off };
+        // An explicitly selected FLEX pager owns the decoder before passive APRS-on-channel decoding.
+        // APRS mode and KISS still take priority because they explicitly request the AFSK path.
+        let kind = if on || kiss_on {
+            DecoderKind::Afsk
+        } else if app.pager_wanted(live) && app.settings().p2000_mode {
+            DecoderKind::Flex
+        } else if app.aprs_flag_decode() {
+            DecoderKind::Afsk
+        } else {
+            DecoderKind::Off
+        };
         // KISS-13: a client's frame doesn't outlive KISS (nor wait in Low Power Mode, PWR-24).
         if !kiss_on {
             self.kiss_q.clear();
