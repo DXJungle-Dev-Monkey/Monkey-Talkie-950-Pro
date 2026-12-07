@@ -110,17 +110,18 @@ pub const ANIM_MS: u32 = 1300;
 /// The DX Jungle wordmark, revealed from left to right during the splash.
 fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
     let bg = map_bg(BG);
-    let green = ink_on(map(crate::gfx::GREEN), bg);
-    let white = ink_on(map(TEXT), bg);
+    // Use the active theme's accent and text colours (including the selected Colour-theme hue).
+    let accent = ink_on(map(crate::gfx::BLUE), bg);
+    let text = ink_on(map(TEXT), bg);
     let dx_w = crate::gfx::text4_width(b"DX", &NAME_26);
     let jungle_w = crate::gfx::text4_width(b"Jungle", &NAME_26);
     let gap = 7;
     let x = (240 - dx_w - gap - jungle_w) / 2;
     if !dx.is_empty() {
-        lcd.text4(x, 112, dx, &NAME_26, green, BG);
+        lcd.text4(x, 112, dx, &NAME_26, accent, BG);
     }
     if !jungle.is_empty() {
-        lcd.text4(x + dx_w + gap, 112, jungle, &NAME_26, white, BG);
+        lcd.text4(x + dx_w + gap, 112, jungle, &NAME_26, text, BG);
     }
 }
 
