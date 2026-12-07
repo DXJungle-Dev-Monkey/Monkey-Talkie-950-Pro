@@ -323,7 +323,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats::default(), debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, uncorrectable: 0, addresses: 0, vectors: 0, messages: 0 }, debug: false }
     }
 
     pub fn set_debug(&mut self, on: bool) {
