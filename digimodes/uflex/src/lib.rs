@@ -33,7 +33,7 @@ pub struct Stats {
     pub messages: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Message {
     pub capcode: u32,
     pub numeric: bool,

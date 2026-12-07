@@ -205,8 +205,7 @@ fn push_flex<F: FnMut(Page)>(d: &mut Flex, block: &[i16], found: &mut F) {
     let debug = crate::flexdiag::enabled();
     d.set_debug(debug);
     block.iter().for_each(|&x| d.push(x, |m| {
-        let mut p = Page { capcode: m.capcode, baud: 1600, function: 0, numeric: m.numeric, len: m.len.min(PAGE_TEXT as u16) as u8, text: [0; PAGE_TEXT] };
-        p.text[..p.len as usize].copy_from_slice(&m.text[..p.len as usize]);
+        let p = Page { capcode: m.capcode, baud: 1600, function: 0, numeric: m.numeric, len: m.len.min(PAGE_TEXT as u16) as u8, text: m.text };
         found(p);
     }));
     if debug { crate::flexdiag::publish(d.stats()); }
