@@ -118,8 +118,26 @@ impl Frame {
             let vector = self.decoded[j];
             // FLEX vector words carry message type, location and check bits; they do
             // not use the POCSAG-style nibble checksum.
-            match (vector >> 4) & 7 {
-                2 => found(Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] }),
+            // In the 21-bit FLEX vector word, b occupies bits 0..6, n bits 7..13,
+            // K bits 14..17, and the 3-bit vector type is at bits 18..20.
+            match (vector >> 18) & 7 {
+                2 => {
+                    // V=010 is a short-message/tone vector. t=00 carries three
+                    // numeric digits in the vector itself; t=01/10 are tone-only.
+                    if vector & 3 == 0 {
+                        let mut m = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
+                        for shift in [2, 6, 10] {
+                            let d = ((vector >> shift) & 0xF) as u8;
+                            if d < 10 {
+                                m.text[m.len as usize] = b'0' + d;
+                                m.len += 1;
+                            }
+                        }
+                        found(m);
+                    } else {
+                        found(Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX] });
+                    }
+                }
                 3 | 4 | 7 => {
                     if let Some(m) = numeric_page(capcode, vector, &self.decoded, &self.good) { found(m); }
                 }
@@ -190,8 +208,8 @@ fn decode_word(raw: u32) -> Option<(u32, u8)> {
 }
 
 fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
-    let mut start = ((vector >> 7) & 0x7F) as usize;
-    let mut count = ((vector >> 14) & 0x7F) as usize;
+    let mut start = (vector & 0x7F) as usize;
+    let mut count = ((vector >> 7) & 0x7F) as usize;
     if count == 0 || start >= WORDS || !good[start] { return None; }
     let header = words[start];
     let first_fragment = (header >> 11) & 3 == 3;
@@ -215,8 +233,8 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
 }
 
 fn numeric_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
-    let start = ((vector >> 7) & 0x7F) as usize;
-    let count = ((vector >> 14) & 7) as usize + 1;
+    let start = (vector & 0x7F) as usize;
+    let count = ((vector >> 7) & 7) as usize + 1;
     if start + count > WORDS { return None; }
     let alphabet = b"0123456789 U -][";
     let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX] };
@@ -268,8 +286,8 @@ mod tests {
         // BIW: first address at word 1, vectors at word 3.
         words[0] = codeword(3 << 10);
         words[1] = codeword(0x8000 + capcode);
-        words[3] = codeword((2 << 14) | (4 << 7) | (5 << 4)); // two-word alphanumeric vector, starts at word 4
-        words[4] = codeword(1); // non-fragmented message header
+        words[3] = codeword((5 << 18) | (2 << 7) | 4); // V=101, two message words, starts at word 4
+        words[4] = codeword(0); // non-fragmented message header
         let text = (b'A' as u32) | ((b'B' as u32) << 7) | ((b'C' as u32) << 14);
         words[5] = codeword(text);
 
@@ -316,6 +334,22 @@ mod tests {
         assert!(!page.numeric);
         assert_eq!(page.len, 3);
         assert_eq!(&page.text[..3], b"ABC");
+    }
+
+    #[test]
+    fn vector_fields_use_flex_wire_bit_positions() {
+        let v = (5u32 << 18) | (4 << 7) | 9;
+        assert_eq!((v >> 18) & 7, 5); // alphanumeric
+        assert_eq!((v >> 7) & 0x7F, 4); // four message words
+        assert_eq!(v & 0x7F, 9); // message begins at word 9
+        let mut words = [0u32; WORDS];
+        let mut good = [false; WORDS];
+        words[9] = (b'1' as u32) | ((b'6' as u32) << 7) | ((b'9' as u32) << 14);
+        good[9] = true;
+        let m = alpha_page(42, v, &words, &good).unwrap();
+        assert_eq!(m.capcode, 42);
+        assert_eq!(m.len, 9);
+        assert_eq!(&m.text[..9], b"169169169");
     }
 
     #[test]
