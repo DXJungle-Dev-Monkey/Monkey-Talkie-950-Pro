@@ -13,6 +13,18 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
+    let version_file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/monkey-version.json");
+    let monkey_version = std::env::var("MONKEY_TALKIE_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| {
+        let text = std::fs::read_to_string(&version_file).expect("release/monkey-version.json must be present");
+        text.split("\"monkey_talkie_version\"").nth(1)
+            .and_then(|tail| tail.split('\"').nth(1))
+            .expect("monkey_talkie_version must be a JSON string")
+            .to_string()
+    });
+    println!("cargo::rustc-env=MONKEY_TALKIE_VERSION={monkey_version}");
+    println!("cargo:rerun-if-env-changed=MONKEY_TALKIE_VERSION");
+    println!("cargo:rerun-if-changed={}", version_file.display());
+
     println!("cargo::rustc-check-cfg=cfg(ferrite_official)");
     if std::env::var("FERRITE_OFFICIAL").is_ok_and(|v| v == "1") {
         println!("cargo:rustc-cfg=ferrite_official");

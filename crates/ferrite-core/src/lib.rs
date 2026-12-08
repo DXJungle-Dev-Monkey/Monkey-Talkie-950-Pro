@@ -92,6 +92,9 @@ pub mod xb;
 /// Shown on the boot screen and in the link's hello.
 pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
+/// DX Jungle's independent product version, from release/monkey-version.json.
+pub const MONKEY_TALKIE_VERSION: &str = env!("MONKEY_TALKIE_VERSION");
+
 /// The build (SELF-5): the git commit, short, "+" when built from uncommitted changes (build.rs).
 pub const BUILD: &str = env!("FERRITE_BUILD");
 
