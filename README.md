@@ -58,19 +58,21 @@ Download individual CHIRP-style CSV channel lists or the combined collection:
 
 Import using the CHIRP CSV option in Ferrite Console, if supported by your version. Back up your existing channels first. These presets have not yet been tested on the radio. CB, PMR, LPD and marine channels are marked receive-only. Amateur repeater entries are generic frequency presets, not a directory of active repeaters; check local band plans, offsets and access tones. Marine entries are conventional voice channels, not a complete national or international allocation list. Check local rules before use.
 
-## DX Jungle Web Flasher — coming soon
+## DX Jungle Web Flasher
 
-The [Web Flasher landing page source](docs/index.html) is available in this repository. Browser flashing is not enabled yet. GitHub Pages must be configured to publish the `main` branch from `/docs`.
+The [Monkey Talkie Web Flasher](https://dxjungle-dev-monkey.github.io/Monkey-Talkie-950-Pro/) installs published stable releases in desktop Chrome or Edge. It checks release metadata and firmware integrity before writing. Local `.ffw` files are supported too.
+
+Release management, versioning and first-time Pages setup are documented in [docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
 
 ## Installation
 
-An experimental `.ffw` build can be generated through **Actions → Monkey Talkie firmware → Run workflow**. Download the `monkey-talkie-950-pro-unsigned` artifact from the completed run and install the firmware using Ferrite Console.
+Development `.ffw` files are built by GitHub Actions for branches and pull requests. Download the artifact from the workflow run; these builds are for testing and are never offered on the web flasher.
 
 - Make a full radio backup before flashing and review the recovery instructions in the Ferrite manual.
 - Enable **Allow unsigned files** in Ferrite Console.
 - Experimental features may vary between builds; check the relevant build or release before installing.
 
-Direct flashing from this GitHub page is not currently available. Custom builds are not official Ferrite releases.
+Official releases are published only by manually running the release workflow on `main` with an explicit Monkey Talkie version and release notes. The original Ferrite base version remains intact.
 
 ## Origin, licence and branding
 
