@@ -287,7 +287,9 @@ impl Frame {
                     stats.corrected_one = stats.corrected_one.saturating_add((corrected == 1) as u32);
                     stats.corrected_two = stats.corrected_two.saturating_add((corrected == 2) as u32);
                     stats.chase_recovered = stats.chase_recovered.saturating_add((corrected >= 3) as u32);
-                    let corrected_word = encode_word(w);
+                    // A BCH-clean word is already canonical. Re-encode only when a correction actually occurred,
+                    // keeping opt-in diagnostics off the expensive path for the common clean codeword.
+                    let corrected_word = if corrected == 0 { self.words[i] } else { encode_word(w) };
                     stats.parity_corrections = stats.parity_corrections
                         .saturating_add(((self.words[i] ^ corrected_word) >> 31) & 1);
                     stats.last_raw_codeword = self.words[i];
