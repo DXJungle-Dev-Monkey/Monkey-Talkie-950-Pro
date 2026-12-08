@@ -113,11 +113,15 @@ fn volts(b: &mut Buf<40>, mv: u16) {
 /// (short, so a dirty build's long version fits beside it: #309).
 const VERSION_LABEL: &str = if ferrite_core::OFFICIAL { "Version" } else { "Unofficial" };
 
-const ABOUT: [InfoRow; 9] = [
+const ABOUT: [InfoRow; 10] = [
     // SELF-5: version and build (the git commit; "+" built from uncommitted changes); SELF-5.1: amber when unofficial.
     (VERSION_LABEL, |_, b| {
         let _ = uwrite!(b, "{} {}", VERSION, ferrite_core::build());
         if ferrite_core::OFFICIAL { TEXT } else { AMBER }
+    }),
+    ("Monkey", |_, b| {
+        let _ = uwrite!(b, "v{}", ferrite_core::MONKEY_TALKIE_VERSION);
+        TEXT
     }),
     ("MCU", |Ctx { dev: d, .. }, b| {
         let t = &d.selftest;
