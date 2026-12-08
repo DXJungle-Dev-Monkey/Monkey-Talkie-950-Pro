@@ -1,4 +1,5 @@
 name: Publish tested Monkey Talkie firmware
+# Workflow is run from a branch push so the matching firmware artifact can be collected.
 
 on:
   push:
