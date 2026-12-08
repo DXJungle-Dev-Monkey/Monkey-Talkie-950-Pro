@@ -64,7 +64,7 @@ def main():
             "published_at": release.get("published_at"), "body": release.get("body", ""),
             "assets": [{"name": metadata_asset["name"]}, {"name": firmware_asset["name"]}],
         },
-        "metadata_url": "./release-metadata.json",
+        "metadata_url": "./releases/release-metadata.json",
         "firmware": {"name": firmware_asset["name"], "digest": firmware_asset["digest"], "url": f"./releases/{firmware_asset['name']}"},
         "metadata_sha256": metadata_asset["digest"],
     }, indent=2) + "\n", encoding="utf-8")
