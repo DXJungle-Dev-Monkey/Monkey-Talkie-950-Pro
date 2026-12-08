@@ -452,7 +452,7 @@ fn decode_word(raw: u32) -> Option<(u32, u8)> {
 /// A candidate must be a valid BCH word and the unique minimum weighted match;
 /// ambiguous words remain erasures instead of becoming guessed text.
 fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) -> Option<(u32, u8)> {
-    if let Some(decoded) = decode_word(raw) { return Some(decoded); }
+    let base = decode_word(raw);
 
     let grade = |bit: usize| -> u8 {
         let i = word * 32 + bit;
@@ -476,10 +476,18 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
         }
     }
     let weak_count = weakest_grades.iter().take_while(|&&g| g != u8::MAX).count();
-    if weak_count == 0 { return None; }
+    if weak_count == 0 { return base; }
 
     let mut best: Option<(u32, u16)> = None;
     let mut ambiguous = false;
+    if let Some((info, _)) = base {
+        let valid = upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits();
+        let mut cost = 0u16;
+        for bit in 0..32 {
+            if (raw ^ valid) & (1 << bit) != 0 { cost += grade(bit) as u16; }
+        }
+        best = Some((info, cost));
+    }
     let mut try_candidate = |candidate: u32| {
         let Some((info, _)) = decode_word(candidate) else { return; };
         let valid = upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits();
