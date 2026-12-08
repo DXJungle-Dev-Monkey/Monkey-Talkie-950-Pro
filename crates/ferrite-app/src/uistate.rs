@@ -1643,6 +1643,8 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
         0 => {
             l.push(b"firmware version=");
             l.push(ferrite_core::VERSION.as_bytes());
+            l.push(b" monkey=v");
+            l.push(ferrite_core::MONKEY_TALKIE_VERSION.as_bytes());
             l.push(b" build=");
             l.push(ferrite_core::build().as_bytes());
             kn(l, "official", ferrite_core::OFFICIAL as u32); // SELF-5.1
