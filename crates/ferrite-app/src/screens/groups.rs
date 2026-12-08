@@ -102,7 +102,7 @@ const G3: [Entry; 8] = [
 ];
 const G4: [Entry; 5] = [
     Entry(concat!("Event log||", txtc!("Every decode and alert."))),
-    Entry(concat!("POCSAG|439.9875|", txtc!("Pager frequency and capcode filter."))),
+    Entry(concat!("Pager|Decoder|", txtc!("POCSAG or P2000 FLEX receive decoder."))),
     Entry(concat!("DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."))),
     Entry(concat!("Popups|On|", txtc!("A 3 s toast for each decode."))),
     Entry(concat!("Weather alerts|On|", txtc!("SAME and your location codes."))),
@@ -191,10 +191,10 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
     ]),
     ((4, 2), &[
         Entry(concat!("Pages||", txtc!("Pages heard, newest first."))),
-        Entry(concat!("Decode|Off|", txtc!("Pager mode: takes slot C from APRS."))),
-        Entry(concat!("Frequency|439.9875|", txtc!("The pager channel, any baud; OK types it."))),
-        Entry(concat!("Capcode filter|None|", txtc!("Only this capcode: OK types it, # clears it."))),
-        Entry(concat!("Speed|1200|", txtc!("The channel's baud: ham paging is 1200."))),
+        Entry(concat!("Decoder|Off|", txtc!("Choose POCSAG or receive-only P2000 FLEX."))),
+        Entry(concat!("Frequency|439.9875|", txtc!("The selected pager channel; OK types it."))),
+        Entry(concat!("Capcode filter|None|", txtc!("Only this pager capcode: OK types it, # clears it."))),
+        Entry(concat!("Speed|1200|", txtc!("POCSAG baud: 1200 or 2400; FLEX is fixed."))),
         Entry(concat!("Named only|Off|", txtc!("Only pages from capcodes with a name."))),
     ]),
     ((4, 5), &[
@@ -394,6 +394,7 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
         [5, 6, 1] if app.set.kiss_on() => app.kiss_holds_aprs(), // KISS-10 (0 5 3 stays open: it turns KISS off)
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
+        [4, 2, 5] | [4, 2, 6] if app.set.p2000_mode => Some("POCSAG only"),
         _ => None,
     }
 }
@@ -516,7 +517,7 @@ static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
     field!([3, 1, 3], special),
     field!([3, 1, 4], scope_trig: u8, Kind::Pick(&SCOPE_TRIGGERS), Nothing),
     field!([3, 1, 5], scope_wf: bool, Kind::Flip(&ON_OFF), Nothing),
-    field!([4, 2, 2], special), // DEC-20: Decode is Pager mode
+    field!([4, 2, 2], special), // DEC-20: select POCSAG or P2000 FLEX
     field!([4, 2, 3], special),
     field!([4, 2, 4], special),
     field!([4, 2, 5], pocsag_fast: u8, Kind::Pick(&crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
@@ -991,20 +992,23 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             false
         }
         [4, 2, 2] => {
-            pick(b, &ON_OFF, s.pocsag_on as u8);
-            s.pocsag_on
+            let mode = if !s.pocsag_on { 0 } else if s.p2000_mode { 2 } else { 1 };
+            pick(b, &PAGER_MODES, mode);
+            mode != 0
         }
         [4, 2, 3] => {
-            b.set(crate::slot::mhz3(s.pocsag_freq).as_bytes());
-            s.pocsag_freq != Settings::DEFAULT.pocsag_freq
+            let (freq, default) = if s.p2000_mode { (s.p2000_freq, Settings::DEFAULT.p2000_freq) } else { (s.pocsag_freq, Settings::DEFAULT.pocsag_freq) };
+            b.set(crate::slot::mhz3(freq).as_bytes());
+            freq != default
         }
         [4, 2, 4] => {
-            if s.pocsag_cap == 0 {
+            let cap = if s.p2000_mode { s.p2000_cap } else { s.pocsag_cap };
+            if cap == 0 {
                 b.set(b"None");
             } else {
-                let _ = uwrite!(b, "{}", s.pocsag_cap);
+                let _ = uwrite!(b, "{}", cap);
             }
-            s.pocsag_cap != 0
+            cap != 0
         }
         [9, 2] => {
             b.set(if dev.bt { b"BT connected".as_slice() } else if s.bt { b"BT on" } else { b"BT off" });
@@ -1143,9 +1147,13 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         // APRS-57: the knob turns auto reply on and off; OK opens its page
         [5, 9, 9] => app.edit_aprs(d, |c, _| c.reply ^= 1),
         // 6.25 kHz steps across the VHF and UHF pager bands.
-        [4, 2, 2] => app.set_pager(!app.set.pocsag_on), // DEC-20
+        [4, 2, 2] => {
+            let mode = if !s.pocsag_on { 0 } else if s.p2000_mode { 2 } else { 1 };
+            app.set_pager_mode(cycle(mode, d, PAGER_MODES.len()));
+        }
         [4, 2, 3] => {
-            s.pocsag_freq = (s.pocsag_freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
+            let freq = if s.p2000_mode { &mut s.p2000_freq } else { &mut s.pocsag_freq };
+            *freq = (*freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
             app.pager_retune();
         }
         [7, 4, 2] => *s.brightness_mut() = (s.brightness() as i32 + d).clamp(1, 10) as u8, // DISP-16, DISP-23
@@ -1233,12 +1241,14 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [5, 9, 4] => app.edit_aprs(0, |c, _| c.tx_level = 1),
         [5, 9, 5] => app.edit_aprs(0, |c, _| c.fx25 = crate::aprs::FX25_DEFAULT),
         [5, 9, 9] => app.edit_aprs(0, |c, _| c.reply &= !1), // APRS-57: off, the rest kept
-        [4, 2, 2] => app.set_pager(false),
+        [4, 2, 2] => app.set_pager_mode(0),
         [4, 2, 3] => {
-            s.pocsag_freq = d.pocsag_freq;
+            if s.p2000_mode { s.p2000_freq = d.p2000_freq; } else { s.pocsag_freq = d.pocsag_freq; }
             app.pager_retune();
         }
-        [4, 2, 4] => s.pocsag_cap = d.pocsag_cap,
+        [4, 2, 4] => {
+            if s.p2000_mode { s.p2000_cap = d.p2000_cap; } else { s.pocsag_cap = d.pocsag_cap; }
+        }
         // # forgets the custom path; a path set to it goes back to the default (APRS-26)
         [5, 9, 2] => app.edit_aprs(0, |c, _| {
             if c.path == crate::aprs::PATH_CUSTOM {
@@ -1555,8 +1565,9 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
         // changes 0 6 6's format.
         [4, 2, 4] => {
             app.text = Buf::new();
-            if app.set.pocsag_cap != 0 {
-                let _ = uwrite!(app.text, "{}", app.set.pocsag_cap);
+            let cap = if app.set.p2000_mode { app.set.p2000_cap } else { app.set.pocsag_cap };
+            if cap != 0 {
+                let _ = uwrite!(app.text, "{}", cap);
             }
             app.open(Dest::Text(super::text::TextFor::Capcode));
         }

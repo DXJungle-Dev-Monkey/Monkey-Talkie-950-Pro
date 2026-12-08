@@ -107,6 +107,27 @@ fn dec_22_page_row_capcode_alone() {
     assert!(t.texts_in(&st).contains("Capcode 1234567"));
 }
 
+/// Opening the log follows the active protocol once; subsequent manual filter changes stay under the user's control.
+#[test]
+fn event_log_defaults_to_active_decoder() {
+    let mut t = T::new();
+    t.app.set_pager_mode(2);
+    t.open(Dest::EventLog);
+    let p2000 = Src::ALL.iter().position(|&s| s == Src::P2000).unwrap() as u8 + 1;
+    assert!(matches!(t.screen(), Screen::Log(l) if l.filter == p2000));
+    t.tap(Key::Left);
+    assert!(matches!(t.screen(), Screen::Log(l) if l.filter != p2000));
+    t.app.set_pager_mode(1);
+    t.open(Dest::EventLog);
+    let pocsag = Src::ALL.iter().position(|&s| s == Src::Pocsag).unwrap() as u8 + 1;
+    assert!(matches!(t.screen(), Screen::Log(l) if l.filter == pocsag));
+    t.app.set_pager_mode(0);
+    t.app.set_aprs_mode(true);
+    t.open(Dest::EventLog);
+    let aprs = Src::ALL.iter().position(|&s| s == Src::Aprs).unwrap() as u8 + 1;
+    assert!(matches!(t.screen(), Screen::Log(l) if l.filter == aprs));
+}
+
 /// INBOX-8: DSC's detail: the category first (red for distress), the MMSI and call, the position with its
 /// distance and bearing from here.
 #[test]

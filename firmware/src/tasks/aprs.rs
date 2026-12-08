@@ -51,7 +51,7 @@ enum Tx {
 }
 
 pub struct Aprs {
-    on: bool,
+    decoder: DecoderKind,
     last_s: u32,
     tx: Tx,
     /// The frame being sent.
@@ -71,7 +71,7 @@ pub struct Aprs {
 impl Aprs {
     pub fn new() -> Self {
         let params = kiss::Params { tx_delay: TXDELAY_10MS, ..kiss::Params::default() };
-        Aprs { on: false, last_s: u32::MAX, tx: Tx::Idle, frame: Frame { len: 0, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] }, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
+        Aprs { decoder: DecoderKind::Off, last_s: u32::MAX, tx: Tx::Idle, frame: Frame { len: 0, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] }, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
     }
 
     /// A byte from the KISS port, the cable or Bluetooth (KISS-6; TERM-2's route on the cable).
@@ -138,7 +138,17 @@ impl Aprs {
         let on = app.aprs_on();
         let send = app.aprs_sending();
         let paused = app.auto_tx_paused(); // TX-51: HF mode, the scope, the counter, tone search, the satellite screen
-        let decode = on || kiss_on || app.aprs_flag_decode(); // APRS-22
+        // An explicitly selected FLEX pager owns the decoder before passive APRS-on-channel decoding.
+        // APRS mode and KISS still take priority because they explicitly request the AFSK path.
+        let kind = if on || kiss_on {
+            DecoderKind::Afsk
+        } else if app.pager_wanted(live) && app.settings().p2000_mode {
+            DecoderKind::Flex
+        } else if app.aprs_flag_decode() {
+            DecoderKind::Afsk
+        } else {
+            DecoderKind::Off
+        };
         // KISS-13: a client's frame doesn't outlive KISS (nor wait in Low Power Mode, PWR-24).
         if !kiss_on {
             self.kiss_q.clear();
@@ -149,8 +159,8 @@ impl Aprs {
             (false, None, Tx::Idle) => Some(now_ms),
             (false, at, _) => at,
         };
-        if decode != self.on && DSP.try_send(DspCmd::Decoder(if decode { DecoderKind::Afsk } else { DecoderKind::Off })).is_ok() {
-            self.on = decode;
+        if kind != self.decoder && DSP.try_send(DspCmd::Decoder(kind)).is_ok() {
+            self.decoder = kind;
         }
         // Seconds since power-on from the 64-bit count, never going back: `now_ms / 1000` went back to 0 after 49.7
         // days, and our messages being tried (APRS-13.6), a digipeat waiting and the beacon's timer then waited
