@@ -227,6 +227,23 @@ mod tests {
         assert!(!t.app.pager_wanted(&live));
     }
 
+    /// DEC-20: P2000's automatic speaker mute is derived and leaves the decoder route and any user mute intact.
+    #[test]
+    fn p2000_mutes_only_the_speaker_and_restores_prior_state() {
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        let c = 1 << crate::aprs::APRS_SLOT;
+        t.app.set_pager_mode(2);
+        assert_ne!(t.app.radio_mute() & c, 0, "P2000 suppresses C speaker audio");
+        assert_eq!(t.app.mute & c, 0, "the automatic mute is not persisted as a user mute");
+        t.app.set_pager_mode(1);
+        assert_eq!(t.app.radio_mute() & c, 0, "switching back to POCSAG restores the user's prior audio state");
+
+        t.app.mute |= c;
+        t.app.set_pager_mode(2);
+        t.app.set_pager_mode(0);
+        assert_ne!(t.app.radio_mute() & c, 0, "an existing user mute stays in force after P2000 is disabled");
+    }
+
     #[test]
     fn capcode_filter_and_the_record() {
         let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };

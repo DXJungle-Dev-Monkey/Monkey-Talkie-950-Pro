@@ -31,6 +31,14 @@ pub struct Stats {
     pub corrected_two: u32,
     pub chase_recovered: u32,
     pub uncorrectable: u32,
+    pub parity_corrections: u32,
+    /// Largest phase error at a detected transition, in recovered sample periods.
+    pub max_timing_error_samples: u8,
+    /// Last accepted raw and BCH-corrected on-air codewords.
+    pub last_raw_codeword: u32,
+    pub last_corrected_codeword: u32,
+    /// Last raw codeword that remained uncorrectable.
+    pub last_bad_codeword: u32,
     pub addresses: u32,
     pub vectors: u32,
     pub messages: u32,
@@ -279,9 +287,15 @@ impl Frame {
                     stats.corrected_one = stats.corrected_one.saturating_add((corrected == 1) as u32);
                     stats.corrected_two = stats.corrected_two.saturating_add((corrected == 2) as u32);
                     stats.chase_recovered = stats.chase_recovered.saturating_add((corrected >= 3) as u32);
+                    let corrected_word = encode_word(w);
+                    stats.parity_corrections = stats.parity_corrections
+                        .saturating_add(((self.words[i] ^ corrected_word) >> 31) & 1);
+                    stats.last_raw_codeword = self.words[i];
+                    stats.last_corrected_codeword = corrected_word;
                 }
             } else if debug {
                 stats.uncorrectable = stats.uncorrectable.saturating_add(1);
+                stats.last_bad_codeword = self.words[i];
             }
         }
         if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF { return; }
@@ -343,7 +357,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, addresses: 0, vectors: 0, messages: 0 }, debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats::default(), debug: false }
     }
 
     pub fn set_debug(&mut self, on: bool) {
@@ -374,6 +388,10 @@ impl Receiver {
         if self.last_high.is_some_and(|last| last != high) {
             let percent = self.phase.saturating_mul(100) / 2_400_000;
             let error = if percent < 50 { self.phase as i32 } else { self.phase as i32 - 2_400_000 };
+            if self.debug {
+                let samples = (error.unsigned_abs() / 160_000).min(u8::MAX as u32) as u8;
+                self.stats.max_timing_error_samples = self.stats.max_timing_error_samples.max(samples);
+            }
             let gain = if matches!(self.frame.state, State::Hunt) { 50 } else { 45 };
             self.phase = (self.phase as i32 - error * gain / 1000).clamp(0, 2_399_999) as u32;
             self.crossed = true;
@@ -450,6 +468,10 @@ fn sync_match(reg: u64) -> Option<bool> {
 fn decode_word(raw: u32) -> Option<(u32, u8)> {
     let (fixed, errors) = upocsag::bch::correct(raw.reverse_bits())?;
     Some((fixed.reverse_bits() & 0x1F_FFFF, errors))
+}
+
+fn encode_word(info: u32) -> u32 {
+    upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits()
 }
 
 /// Bounded Chase fallback for a hard-decision codeword that BCH could not fix.
@@ -826,6 +848,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn optional_diagnostics_record_parity_and_raw_wire_words() {
+        let info = 0x15A2B3u32;
+        let clean = codeword(info);
+        let raw = clean ^ (1 << 31); // the extra even-parity bit in the FLEX wire order
+        let mut frame = Frame::new();
+        frame.words[87] = raw;
+        let mut stats = Stats::default();
+        frame.prepare(&mut stats, true);
+        assert_eq!(stats.parity_corrections, 1);
+        assert_eq!(stats.last_raw_codeword, raw);
+        assert_eq!(stats.last_corrected_codeword, clean);
+        assert_eq!(stats.uncorrectable, 0);
     }
 
     #[test]

@@ -39,6 +39,23 @@ impl Log {
         Log { filter: i as u8 + 1, ..Log::new() }
     }
 
+    /// Pick the source that the app is actively decoding when the log opens. Manual left/right filtering remains
+    /// local to this Log screen and is not changed while the user is browsing it.
+    pub fn for_active_decoder(app: &App) -> Self {
+        let source = if app.pager_on() {
+            Some(if app.settings().p2000_mode { Src::P2000 } else { Src::Pocsag })
+        } else if app.radio.mode == super::activity::Mode::Acars {
+            // ACARS messages live in their own RAM list, not in Event Log's persisted Src set yet.
+            None
+        } else if app.aprs_on() || app.aprs_flag_decode() {
+            Some(Src::Aprs)
+        } else {
+            None
+        };
+        let filter = source.and_then(|s| Src::ALL.iter().position(|&v| v == s)).map_or(0, |i| i as u8 + 1);
+        Log { filter, ..Log::new() }
+    }
+
     fn src(self) -> Option<Src> {
         self.filter.checked_sub(1).map(|i| Src::ALL[i as usize])
     }

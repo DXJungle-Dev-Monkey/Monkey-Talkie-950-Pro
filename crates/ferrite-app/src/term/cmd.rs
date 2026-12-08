@@ -1772,7 +1772,7 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
 /// A receive-only FLEX diagnostic switch and compact counter snapshot. Work in
 /// the sample callback is limited to counter increments; formatting is here.
 fn flex_diag(t: &mut Toks) -> Result<Done, No> {
-    const USAGE: Txt = txt!("flex [stats|debug on|off]");
+    const USAGE: Txt = txt!("flex [stats|words|debug on|off]");
     match t.next()? {
         Some(Tok::Word(w)) if same(w, b"debug") => {
             let on = match t.next()? {
@@ -1787,25 +1787,48 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
         None => {
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{}",
+            put!(out, "24k/1600 F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{} PE{} T{}",
                 s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999),
                 s.corrected_one.min(99_999), s.corrected_two.min(99_999),
                 s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
-                s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999));
+                s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
+                s.parity_corrections.min(99_999), s.max_timing_error_samples);
             Ok(Done::Said(out))
         }
         Some(Tok::Word(w)) if same(w, b"stats") => {
             if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{}",
+            put!(out, "24k/1600 F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{} PE{} T{}",
                 s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999),
                 s.corrected_one.min(99_999), s.corrected_two.min(99_999),
                 s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
-                s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999));
+                s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
+                s.parity_corrections.min(99_999), s.max_timing_error_samples);
+            Ok(Done::Said(out))
+        }
+        Some(Tok::Word(w)) if same(w, b"words") => {
+            if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
+            let s = ferrite_core::flexdiag::snapshot();
+            let mut out = Msg::new();
+            out.push(b'R');
+            flex_hex(&mut out, s.last_raw_codeword);
+            out.push(b' ');
+            out.push(b'C');
+            flex_hex(&mut out, s.last_corrected_codeword);
+            out.push(b' ');
+            out.push(b'B');
+            flex_hex(&mut out, s.last_bad_codeword);
             Ok(Done::Said(out))
         }
         _ => Err(t.say_t(USAGE)),
+    }
+}
+
+fn flex_hex(out: &mut Msg, value: u32) {
+    for nibble in (0..8).rev() {
+        let d = ((value >> (nibble * 4)) & 0xF) as u8;
+        out.push(if d < 10 { b'0' + d } else { b'A' + d - 10 });
     }
 }
 
@@ -2893,7 +2916,7 @@ static HELP: [Txt; 23] = [
     txt!("  sat                    the satellites; sat add pastes a TLE or OMM CSV, sat del N"),
     txt!("  clear channels N       delete every channel (N: how many there are)"),
     txt!("  gps                    the GPS module's last GGA sentence, its age and heights"),
-    txt!("  flex debug on|off      FLEX counters; flex stats shows sync, BCH 1/2/chase/bad, addresses and pages"),
+    txt!("  flex debug on|off      FLEX counters; stats shows sync/BCH/timing; words shows last raw/corrected codewords"),
     txt!("  xb   xb start  xb stop the crossband repeater: its state; start it as its # does; stop it"),
 ];
 /// TERM-38: the bench commands' help in a bench build, or where they are in a user build.

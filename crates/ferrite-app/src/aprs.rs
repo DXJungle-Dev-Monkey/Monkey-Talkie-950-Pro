@@ -820,6 +820,7 @@ impl App {
 
     /// 0 4 2 2: choose Off, POCSAG or receive-only P2000 FLEX.
     pub(crate) fn set_pager_mode(&mut self, mode: u8) {
+        let old_mute = self.radio_mute();
         let mode = mode.min(2);
         let on = mode != 0;
         let flex = mode == 2;
@@ -829,6 +830,9 @@ impl App {
             self.set_pager(on);
         } else if changed && on {
             self.pager_retune();
+        }
+        if self.radio_mute() != old_mute {
+            self.send_mute();
         }
     }
 

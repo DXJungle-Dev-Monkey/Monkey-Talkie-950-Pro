@@ -41,4 +41,16 @@ De decoder markeert onherstelbare alfanumerieke codewoorden als drie vraagtekens
 
 De BCH-tests gebruiken een vaste bekende FLEX-codewoordfixture en proberen systematisch alle 32 enkelbit- en 496 dubbelbitfouten. Een synthetische test van de audioketen controleert daarnaast een compleet frame en de bestaande berichtparser. Dit bevestigt correctie en parsergedrag onder gecontroleerde invoer; zonder opgenomen discriminator-audio of onafhankelijke ruwe FLEX-capture kan het niet vaststellen waarom een specifieke livecodewoord onherstelbaar was.
 
+## Speaker-mute en logfilter
+
+P2000 zet een afgeleid mute-bit op slot C. Dat mute-bit verandert de gebruikersinstelling niet: bij uitschakelen van P2000 komt de eerdere luidsprekerstatus terug. De radiotask houdt het decoderpad voor de vastgehouden FLEX-slot open; de DSP capturet FLEX continu en gebruikt geen squelch-open-signaal om FLEX te pauzeren. De nieuwe audio-uitgangstest controleert dat een gemute slot geen speaker-audio geeft maar de decoderroute wel.
+
+Bij het openen van Event Log kiest de app automatisch P2000, Pager (POCSAG) of APRS als die decoder op dat moment actief is. Daarna blijven de bestaande linker-/rechterfilters geheel handmatig. ACARS houdt op dit moment zijn eigen vluchtberichtenlijst in RAM en heeft nog geen Event Log-bron; daarvoor kan de algemene Event Log geen ACARS-filter tonen. De opgeslagen Event Log-records en historische bron-ID's worden niet aangepast.
+
+## Console-diagnose
+
+`flex debug on` reset en activeert counters. `flex stats` toont de vaste inputrate (24 kHz / 1600 baud), frames/synchronisaties, BCH 1-/2-bitcorrecties, confidence-Chase-herstel, onherstelbare codewoorden, adres/vector/page-aantallen, pariteitsbitcorrecties en de grootste phase-correctie in sampleperioden. `flex words` toont de laatste ruwe en gereconstrueerde geldige codewoorden plus de laatste onherstelbare ruwe codeword in hex.
+
+Deze counters worden alleen bij ingeschakelde diagnose bijgewerkt; geen per-codeword tekst wordt naar de console geschreven vanuit de samplecallback. De huidige interface biedt nog geen per-page RSSI of FLEX-specifieke DMA-overrunmeting. De generieke ADC-late counter en een on-air ruwe capture zijn nodig om CPU-/DMA-verlies of het RF-signaal als oorzaak vast te stellen. De huidige consolewaarden op zichzelf bewijzen dat niet.
+
 De decoder ontvangt 1600 baud 2-FSK. Synchronisatie levert ook cycle- en framenummer uit de FIW; de actuele systeemklok is niet nodig om codewoorden of berichten te decoderen. In deze DSP-interface is geen per-event RSSI- of DMA-overrunmeting beschikbaar; de Console rapporteert die daarom niet als gemeten waarde.

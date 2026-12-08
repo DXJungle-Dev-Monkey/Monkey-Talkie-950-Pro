@@ -110,6 +110,13 @@ mod tests {
         assert_eq!(home(&Home { watch_audio: Some(0), hold: Some(1), si_on: true, ..h() }).decode_chip, Some(0));
     }
 
+    /// A protocol's speaker mute doesn't gate the decoder audio route held by the radio.
+    #[test]
+    fn decoder_audio_remains_open_while_slot_is_user_muted() {
+        let o = home(&Home { hold: Some(2), user_mute: 1 << 2, ..h() });
+        assert_eq!(o, Out { audio_chip: None, decode_chip: Some(2) });
+    }
+
     /// BCR-24: the speaker for a slot or the broadcast heard, never with the path muted.
     #[test]
     fn bcr_24_speaker() {
