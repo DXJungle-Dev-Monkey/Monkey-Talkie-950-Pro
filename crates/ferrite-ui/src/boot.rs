@@ -142,7 +142,7 @@ fn wordmark(lcd: &mut dyn Panel, dx: &[u8], jungle: &[u8]) {
     let gap = 7;
     let x = (240 - dx_w - gap - jungle_w) / 2;
     if !dx.is_empty() {
-        brand_text(lcd, x, 112, dx, &NAME_26, crate::gfx::GREEN);
+        brand_text(lcd, x, 112, dx, &NAME_26, crate::gfx::BRAND_GREEN);
     }
     if !jungle.is_empty() {
         brand_text(lcd, x + dx_w + gap, 112, jungle, &NAME_26, crate::gfx::WHITE);
@@ -292,7 +292,7 @@ mod tests {
             crate::theme::set(theme);
             let mut fb = FrameBuffer::new();
             draw(&mut fb, &info(None, &ok));
-            assert!(count(&fb, 80, 140, crate::gfx::GREEN) > 0, "green DX in theme {theme}");
+            assert!(count(&fb, 80, 140, crate::gfx::BRAND_GREEN) > 0, "phosphor-green DX in theme {theme}");
             assert!(count(&fb, 80, 140, crate::gfx::WHITE) > 0, "white Jungle in theme {theme}");
         }
         crate::theme::set(crate::theme::DARK);

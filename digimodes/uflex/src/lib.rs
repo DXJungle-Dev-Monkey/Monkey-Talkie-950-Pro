@@ -53,6 +53,8 @@ struct Frame {
     inverted: bool,
     fiw: u32,
     words: [u32; WORDS],
+    // Two confidence bits per received data bit, packed four per byte.
+    confidence: [u8; WORDS * 8],
     decoded: [u32; WORDS],
     good: [bool; WORDS],
     data_bit: usize,
@@ -193,7 +195,7 @@ impl Reassembler {
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
     }
 
     fn begin(&mut self, inverted: bool) {
@@ -206,7 +208,7 @@ impl Frame {
         self.page_end = 0;
     }
 
-    fn symbol(&mut self, mut high: bool, stats: &mut Stats, debug: bool) -> bool {
+    fn symbol(&mut self, mut high: bool, confidence: u8, stats: &mut Stats, debug: bool) -> bool {
         if self.inverted { high = !high; }
         match self.state {
             State::Hunt => return false,
@@ -235,6 +237,7 @@ impl Frame {
                     self.count = 0;
                     self.data_bit = 0;
                     self.words.fill(0);
+                    self.confidence.fill(0xFF);
                 }
             }
             State::Data => {
@@ -242,6 +245,10 @@ impl Frame {
                 let wi = ((c >> 5) & !7) | (c & 7);
                 let bi = (c >> 3) & 31;
                 if high { self.words[wi] |= 1 << bi; }
+                let ci = wi * 32 + bi;
+                let shift = (ci & 3) * 2;
+                let slot = &mut self.confidence[ci >> 2];
+                *slot = (*slot & !(3 << shift)) | (confidence.min(3) << shift);
                 self.data_bit += 1;
                 if self.data_bit == DATA_BITS {
                     if debug { stats.frames = stats.frames.saturating_add(1); }
@@ -261,7 +268,7 @@ impl Frame {
         self.page_vector = 0;
         self.page_end = 0;
         for i in 0..WORDS {
-            if let Some((w, corrected)) = decode_word(self.words[i]) {
+            if let Some((w, corrected)) = decode_word_confident(self.words[i], &self.confidence, i) {
                 self.decoded[i] = w;
                 self.good[i] = true;
                 if debug {
@@ -377,6 +384,8 @@ impl Receiver {
         if self.phase >= 2_400_000 {
             self.phase -= 2_400_000;
             let symbol = self.samples != 0 && self.ones * 2 >= self.samples;
+            let margin = self.ones.abs_diff(self.samples - self.ones);
+            let confidence = match margin { 0..=1 => 0, 2..=4 => 1, 5..=8 => 2, _ => 3 };
             self.ones = 0;
             self.samples = 0;
             if self.crossed {
@@ -402,7 +411,7 @@ impl Receiver {
             } else {
                 let frame_end = matches!(self.frame.state, State::Data) && self.frame.data_bit + 1 == DATA_BITS;
                 if frame_end { self.fragments.on_frame(); }
-                if self.frame.symbol(symbol, &mut self.stats, self.debug) {
+                if self.frame.symbol(symbol, confidence, &mut self.stats, self.debug) {
                     self.sync = 0;
                     self.no_crossing_symbols = 0;
                 }
@@ -436,6 +445,62 @@ fn sync_match(reg: u64) -> Option<bool> {
 fn decode_word(raw: u32) -> Option<(u32, u8)> {
     let (fixed, errors) = upocsag::bch::correct(raw.reverse_bits())?;
     Some((fixed.reverse_bits() & 0x1F_FFFF, errors))
+}
+
+/// Bounded Chase fallback for a hard-decision codeword that BCH could not fix.
+/// It toggles only the four least reliable received bits, singly and in pairs.
+/// A candidate must be a valid BCH word and the unique minimum weighted match;
+/// ambiguous words remain erasures instead of becoming guessed text.
+fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) -> Option<(u32, u8)> {
+    if let Some(decoded) = decode_word(raw) { return Some(decoded); }
+
+    let grade = |bit: usize| -> u8 {
+        let i = word * 32 + bit;
+        (confidence[i >> 2] >> ((i & 3) * 2)) & 3
+    };
+    let mut weakest = [0usize; 4];
+    let mut weakest_grades = [u8::MAX; 4];
+    for bit in 0..32 {
+        let g = grade(bit);
+        if g > 1 { continue; }
+        for at in 0..4 {
+            if g < weakest_grades[at] {
+                for n in (at + 1..4).rev() {
+                    weakest[n] = weakest[n - 1];
+                    weakest_grades[n] = weakest_grades[n - 1];
+                }
+                weakest[at] = bit;
+                weakest_grades[at] = g;
+                break;
+            }
+        }
+    }
+    let weak_count = weakest_grades.iter().take_while(|&&g| g != u8::MAX).count();
+    if weak_count == 0 { return None; }
+
+    let mut best: Option<(u32, u16)> = None;
+    let mut ambiguous = false;
+    let mut try_candidate = |candidate: u32| {
+        let Some((info, _)) = decode_word(candidate) else { return; };
+        let valid = upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits();
+        let mut cost = 0u16;
+        for bit in 0..32 {
+            if (raw ^ valid) & (1 << bit) != 0 { cost += grade(bit) as u16; }
+        }
+        match best {
+            None => { best = Some((info, cost)); ambiguous = false; }
+            Some((_, old_cost)) if cost < old_cost => { best = Some((info, cost)); ambiguous = false; }
+            Some((old_info, old_cost)) if cost == old_cost && info != old_info => ambiguous = true,
+            _ => {}
+        }
+    };
+    for a in 0..weak_count {
+        try_candidate(raw ^ (1 << weakest[a]));
+        for b in a + 1..weak_count {
+            try_candidate(raw ^ (1 << weakest[a]) ^ (1 << weakest[b]));
+        }
+    }
+    if ambiguous { None } else { best.map(|(info, _)| (info, 3)) }
 }
 
 fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
@@ -745,6 +810,21 @@ mod tests {
             let pocsag_data = info.reverse_bits() >> 11;
             let flex_word = upocsag::bch::encode(pocsag_data).reverse_bits();
             assert_eq!(decode_word(flex_word).map(|v| v.0), Some(info));
+        }
+    }
+
+    #[test]
+    fn confidence_guided_bch_recovers_three_and_four_weak_bit_errors() {
+        for bad_bits in [&[1usize, 7, 18][..], &[2usize, 10, 11, 30][..]] {
+            let info = 0x15A_2B3u32;
+            let mut raw = codeword(info);
+            let mut confidence = [0xFF; WORDS * 8]; // high confidence by default
+            for &bit in bad_bits {
+                raw ^= 1 << bit;
+                let shift = (bit & 3) * 2;
+                confidence[bit >> 2] &= !(3 << shift); // mark errors as least reliable
+            }
+            assert_eq!(decode_word_confident(raw, &confidence, 0).map(|v| v.0), Some(info));
         }
     }
 
