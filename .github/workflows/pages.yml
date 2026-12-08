@@ -58,6 +58,8 @@ jobs:
           cp LICENSE.md "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/Ferrite-Console-LICENSE.md"
           printf '%s\n' "$revision" > "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/SOURCE-COMMIT.txt"
       - name: Package the latest verified stable firmware for same-origin download
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 tools/prepare_pages_release.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
