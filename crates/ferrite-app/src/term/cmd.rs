@@ -1787,8 +1787,8 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
         None => {
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "24k/1600 F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{} PE{} T{}",
-                s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999),
+            put!(out, "24k/1600 F{} S{}/{} W{} BCH{}/{}/{}/{} AV{}/{} P{} PE{} T{}",
+                s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999), s.codewords.min(99_999),
                 s.corrected_one.min(99_999), s.corrected_two.min(99_999),
                 s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
                 s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
@@ -1799,8 +1799,8 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
             if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "24k/1600 F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{} PE{} T{}",
-                s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999),
+            put!(out, "24k/1600 F{} S{}/{} W{} BCH{}/{}/{}/{} AV{}/{} P{} PE{} T{}",
+                s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999), s.codewords.min(99_999),
                 s.corrected_one.min(99_999), s.corrected_two.min(99_999),
                 s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
                 s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
