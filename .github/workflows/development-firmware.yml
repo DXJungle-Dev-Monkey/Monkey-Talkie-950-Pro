@@ -22,10 +22,13 @@ jobs:
         with:
           node-version: "22"
       - name: Test FFW validation and stable-release selection
+        id: software_tests
+        continue-on-error: true
         run: |
           python3 -m unittest tools/test_ffw.py
           node --test docs/test/flasher-utils.test.mjs
-          cargo test -p ferrite-core -p ferrite-app
+          cargo test --locked
+          cargo test -p uflex --locked
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi python3-venv python3-pip
       - name: Install Python build requirements
@@ -56,3 +59,8 @@ jobs:
           path: target/out/
           if-no-files-found: error
           retention-days: 30
+      - name: Keep the workflow red if software tests failed
+        if: steps.software_tests.outcome == 'failure'
+        run: |
+          echo "The unsigned test firmware artifact was uploaded, but software tests failed." >&2
+          exit 1

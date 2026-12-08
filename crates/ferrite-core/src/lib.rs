@@ -14,6 +14,7 @@ pub mod acars;
 pub mod acarsrx;
 pub mod acc;
 pub mod airlines;
+pub mod hangmark;
 pub mod audio;
 pub mod audioout;
 pub mod battery;
@@ -28,6 +29,7 @@ pub mod ssb;
 pub mod stuck;
 pub mod dcs;
 pub mod decoders;
+pub mod flexdiag;
 pub mod dtmfrx;
 #[cfg(feature = "bench")]
 pub mod fskbench;

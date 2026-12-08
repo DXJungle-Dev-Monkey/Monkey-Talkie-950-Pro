@@ -16,6 +16,8 @@ pub const SUB: u16 = rgb565(0x9A, 0xA3, 0xAE);
 pub const BLUE: u16 = rgb565(0x4D, 0xA3, 0xFF);
 pub const BLUE_FG: u16 = rgb565(0x08, 0x12, 0x1F);
 pub const GREEN: u16 = rgb565(0x7C, 0xE3, 0x8B);
+/// DX Jungle's phosphor-green brand mark (fixed, independent of UI themes).
+pub const BRAND_GREEN: u16 = rgb565(0x00, 0xFF, 0x00);
 pub const AMBER: u16 = rgb565(0xF5, 0xC5, 0x42);
 pub const RED: u16 = rgb565(0xE5, 0x48, 0x4D);
 /// Slot C's letter (slot A is BLUE, B is AMBER).

@@ -361,6 +361,9 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 /// the capture began, until data is first heard. Out of line: the live path, the backlog and the drain share it.
 #[inline(never)]
 fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
+    if slot.is_pager() {
+        slot.push_pager(x, |p| { let _ = PAGES.try_send(p); });
+    } else {
     slot.push(x, |f| match f {
         Found::Frame(b) => frame_found(b),
         Found::Fx25(b) => fx25_found(b),
@@ -369,6 +372,7 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => acars_found(b),
     });
+    }
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
         *s += x.len() as u32;
