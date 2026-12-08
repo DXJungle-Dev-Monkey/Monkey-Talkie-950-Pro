@@ -64,32 +64,46 @@ async function loadReleases() {
   pill(ui.releaseState, "Checking GitHub…");
   ui.releaseSelect.disabled = true;
   try {
-    // GitHub release downloads lack reliable CORS headers. Pages packages the verified
-    // stable release at build time and serves it from this origin.
+    // GitHub release downloads lack reliable CORS headers. Pages packages the two
+    // newest verified stable releases and serves them from this origin.
     const catalog = await jsonResponse("./releases/latest.json");
-    const release = catalog?.release;
-    const firmwareAsset = catalog?.firmware;
-    if (!usableRelease(release) || !catalog?.metadata_url || !catalog?.metadata_sha256 || !firmwareAsset?.url || !firmwareAsset?.digest) {
+    const entries = catalog?.releases;
+    if (!Array.isArray(entries) || entries.length < 1 || entries.length > 2) {
       throw new Error("The packaged stable release catalogue is invalid.");
     }
-    const metadataResponse = await fetch(catalog.metadata_url, { cache: "no-store" });
-    if (!metadataResponse.ok) throw new Error(`Release metadata download failed (${metadataResponse.status}).`);
-    const metadataBytes = new Uint8Array(await metadataResponse.arrayBuffer());
-    const metadataSha = await sha256Hex(metadataBytes);
-    if (metadataSha !== catalog.metadata_sha256.replace(/^sha256:/i, "").toLowerCase()) {
-      throw new Error("The packaged release metadata failed its SHA-256 integrity check.");
+
+    const verifiedRows = [];
+    for (const entry of entries) {
+      const release = entry?.release;
+      const firmwareAsset = entry?.firmware;
+      if (!usableRelease(release) || !entry?.metadata_url || !entry?.metadata_sha256 || !firmwareAsset?.url || !firmwareAsset?.digest) {
+        throw new Error("A packaged stable release entry is incomplete.");
+      }
+      const metadataResponse = await fetch(entry.metadata_url, { cache: "no-store" });
+      if (!metadataResponse.ok) throw new Error(`Release metadata download failed (${metadataResponse.status}).`);
+      const metadataBytes = new Uint8Array(await metadataResponse.arrayBuffer());
+      const metadataSha = await sha256Hex(metadataBytes);
+      if (metadataSha !== entry.metadata_sha256.replace(/^sha256:/i, "").toLowerCase()) {
+        throw new Error(`The packaged metadata for ${release.tag_name} failed its SHA-256 integrity check.`);
+      }
+      const meta = JSON.parse(new TextDecoder().decode(metadataBytes));
+      validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
+      verifiedRows.push({ ...release, metadata: meta, firmware: firmwareAsset });
     }
-    const meta = JSON.parse(new TextDecoder().decode(metadataBytes));
-    validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
-    releaseRows = [{ ...release, metadata: meta, firmware: firmwareAsset }];
-    const latestTag = release.tag_name;
+
+    releaseRows = verifiedRows.sort((a, b) => versionCompare(b.metadata.monkey_talkie_version, a.metadata.monkey_talkie_version));
+    const latestTag = releaseRows[0].tag_name;
     ui.releaseSelect.replaceChildren();
-    releaseRows.forEach((r) => ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · ${new Date(r.published_at).toLocaleDateString()}`, r.tag_name)));
+    releaseRows.forEach((r) => {
+      const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "date unknown";
+      ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · Monkey Talkie v${r.metadata.monkey_talkie_version} · Ferrite v${r.metadata.ferrite_base_version} · ${date}`, r.tag_name));
+    });
     ui.releaseSelect.value = latestTag;
     ui.releaseSelect.disabled = false;
     pill(ui.releaseState, "DX Jungle approved", "ok");
     await chooseRelease(latestTag);
   } catch (e) {
+    releaseRows = [];
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
     pill(ui.releaseState, "Offline / unavailable", "error");
     setStatus(ui.firmwareMessage, `${e.message} The firmware will not be enabled without verified release data.`, "error");
