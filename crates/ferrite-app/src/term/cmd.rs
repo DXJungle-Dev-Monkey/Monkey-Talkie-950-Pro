@@ -1787,9 +1787,10 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
         None => {
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "F{} S{}/{} BCH {}/{} A/V {}/{} P{}",
+            put!(out, "F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{}",
                 s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999),
-                s.corrected.min(99_999), s.uncorrectable.min(99_999),
+                s.corrected_one.min(99_999), s.corrected_two.min(99_999),
+                s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
                 s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999));
             Ok(Done::Said(out))
         }
@@ -1797,9 +1798,10 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
             if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "F{} S{}/{} BCH {}/{} A/V {}/{} P{}",
+            put!(out, "F{} S{}/{} BCH {}/{}/{}/{} A/V {}/{} P{}",
                 s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999),
-                s.corrected.min(99_999), s.uncorrectable.min(99_999),
+                s.corrected_one.min(99_999), s.corrected_two.min(99_999),
+                s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
                 s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999));
             Ok(Done::Said(out))
         }
@@ -2891,7 +2893,7 @@ static HELP: [Txt; 23] = [
     txt!("  sat                    the satellites; sat add pastes a TLE or OMM CSV, sat del N"),
     txt!("  clear channels N       delete every channel (N: how many there are)"),
     txt!("  gps                    the GPS module's last GGA sentence, its age and heights"),
-    txt!("  flex debug on|off      FLEX counters; flex stats shows sync, BCH, addresses and pages"),
+    txt!("  flex debug on|off      FLEX counters; flex stats shows sync, BCH 1/2/chase/bad, addresses and pages"),
     txt!("  xb   xb start  xb stop the crossband repeater: its state; start it as its # does; stop it"),
 ];
 /// TERM-38: the bench commands' help in a bench build, or where they are in a user build.

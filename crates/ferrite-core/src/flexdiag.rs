@@ -12,6 +12,9 @@ static SYNCS: AtomicU32 = AtomicU32::new(0);
 static LOST_SYNCS: AtomicU32 = AtomicU32::new(0);
 static CODEWORDS: AtomicU32 = AtomicU32::new(0);
 static CORRECTED: AtomicU32 = AtomicU32::new(0);
+static CORRECTED_ONE: AtomicU32 = AtomicU32::new(0);
+static CORRECTED_TWO: AtomicU32 = AtomicU32::new(0);
+static CHASE_RECOVERED: AtomicU32 = AtomicU32::new(0);
 static UNCORRECTABLE: AtomicU32 = AtomicU32::new(0);
 static ADDRESSES: AtomicU32 = AtomicU32::new(0);
 static VECTORS: AtomicU32 = AtomicU32::new(0);
@@ -25,7 +28,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn clear() {
-    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &UNCORRECTABLE, &ADDRESSES, &VECTORS, &MESSAGES] {
+    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &ADDRESSES, &VECTORS, &MESSAGES] {
         counter.store(0, Ordering::Relaxed);
     }
 }
@@ -36,6 +39,9 @@ pub fn publish(s: Stats) {
     LOST_SYNCS.store(s.lost_syncs, Ordering::Relaxed);
     CODEWORDS.store(s.codewords, Ordering::Relaxed);
     CORRECTED.store(s.corrected, Ordering::Relaxed);
+    CORRECTED_ONE.store(s.corrected_one, Ordering::Relaxed);
+    CORRECTED_TWO.store(s.corrected_two, Ordering::Relaxed);
+    CHASE_RECOVERED.store(s.chase_recovered, Ordering::Relaxed);
     UNCORRECTABLE.store(s.uncorrectable, Ordering::Relaxed);
     ADDRESSES.store(s.addresses, Ordering::Relaxed);
     VECTORS.store(s.vectors, Ordering::Relaxed);
@@ -49,6 +55,9 @@ pub fn snapshot() -> Stats {
         lost_syncs: LOST_SYNCS.load(Ordering::Relaxed),
         codewords: CODEWORDS.load(Ordering::Relaxed),
         corrected: CORRECTED.load(Ordering::Relaxed),
+        corrected_one: CORRECTED_ONE.load(Ordering::Relaxed),
+        corrected_two: CORRECTED_TWO.load(Ordering::Relaxed),
+        chase_recovered: CHASE_RECOVERED.load(Ordering::Relaxed),
         uncorrectable: UNCORRECTABLE.load(Ordering::Relaxed),
         addresses: ADDRESSES.load(Ordering::Relaxed),
         vectors: VECTORS.load(Ordering::Relaxed),

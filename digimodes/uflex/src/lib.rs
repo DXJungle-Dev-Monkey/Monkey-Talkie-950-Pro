@@ -27,6 +27,9 @@ pub struct Stats {
     pub lost_syncs: u32,
     pub codewords: u32,
     pub corrected: u32,
+    pub corrected_one: u32,
+    pub corrected_two: u32,
+    pub chase_recovered: u32,
     pub uncorrectable: u32,
     pub addresses: u32,
     pub vectors: u32,
@@ -273,6 +276,9 @@ impl Frame {
                 if debug {
                     stats.codewords = stats.codewords.saturating_add(1);
                     stats.corrected = stats.corrected.saturating_add((corrected != 0) as u32);
+                    stats.corrected_one = stats.corrected_one.saturating_add((corrected == 1) as u32);
+                    stats.corrected_two = stats.corrected_two.saturating_add((corrected == 2) as u32);
+                    stats.chase_recovered = stats.chase_recovered.saturating_add((corrected >= 3) as u32);
                 }
             } else if debug {
                 stats.uncorrectable = stats.uncorrectable.saturating_add(1);
@@ -337,7 +343,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, uncorrectable: 0, addresses: 0, vectors: 0, messages: 0 }, debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, addresses: 0, vectors: 0, messages: 0 }, debug: false }
     }
 
     pub fn set_debug(&mut self, on: bool) {
@@ -798,6 +804,27 @@ mod tests {
             let pocsag_data = info.reverse_bits() >> 11;
             let flex_word = upocsag::bch::encode(pocsag_data).reverse_bits();
             assert_eq!(decode_word(flex_word).map(|v| v.0), Some(info));
+        }
+    }
+
+    #[test]
+    fn flex_bch_matches_independent_wire_fixture_and_corrects_all_single_and_double_errors() {
+        // Fixed vector independently calculated from the published BCH generator
+        // polynomial (0x769), then mapped to the FLEX on-air bit order.
+        let info = 0x15A2B3u32;
+        let clean = codeword(info);
+        assert_eq!(clean, 0xC055_A2B3);
+
+        assert_eq!(decode_word(clean), Some((info, 0)));
+        for a in 0..32 {
+            assert_eq!(decode_word(clean ^ (1 << a)), Some((info, 1)), "single-bit error {a}");
+            for b in a + 1..32 {
+                assert_eq!(
+                    decode_word(clean ^ (1 << a) ^ (1 << b)),
+                    Some((info, 2)),
+                    "two-bit errors {a},{b}"
+                );
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 # P2000 FLEX voor Nederland
 
-**Status: ontwerpnotitie; er zit nog geen P2000-decoder in deze fork.**
+**Status: ontvangst-only FLEX-decoder aanwezig; praktijkbeelden tonen gedeeltelijke tekst en codewoord-erasureblokken.**
 
 ## Doel
 
@@ -33,3 +33,12 @@ De decoder hoort als zelfstandige, no_std digitale-modecomponent te worden ontwo
 5. Meet CPU-, RAM- en flashgebruik op het doelapparaat voordat de functie in een firmwarebuild wordt opgenomen.
 
 De decoder is pas gereed als echte P2000-ontvangst op de RT-950 Pro/BJ-9000 is gecontroleerd en de bestaande POCSAG-pagerfunctie intact blijft.
+
+
+## FLEX-foutdiagnose
+
+De decoder markeert onherstelbare alfanumerieke codewoorden als drie vraagtekens; die tekens blijven zichtbaar zodat beschadigde ontvangst niet als correcte tekst wordt voorgesteld. De Console-diagnose is opt-in: voer `flex debug on` uit en daarna `flex stats`. De BCH-tellers tonen achtereenvolgens één-bitcorrecties, twee-bitcorrecties, confidence-Chase-herstel (meer dan twee ruwe bitverschillen) en onherstelbare codewoorden. De teller is cumulatief sinds debug is ingeschakeld.
+
+De BCH-tests gebruiken een vaste bekende FLEX-codewoordfixture en proberen systematisch alle 32 enkelbit- en 496 dubbelbitfouten. Een synthetische test van de audioketen controleert daarnaast een compleet frame en de bestaande berichtparser. Dit bevestigt correctie en parsergedrag onder gecontroleerde invoer; zonder opgenomen discriminator-audio of onafhankelijke ruwe FLEX-capture kan het niet vaststellen waarom een specifieke livecodewoord onherstelbaar was.
+
+De decoder ontvangt 1600 baud 2-FSK. Synchronisatie levert ook cycle- en framenummer uit de FIW; de actuele systeemklok is niet nodig om codewoorden of berichten te decoderen. In deze DSP-interface is geen per-event RSSI- of DMA-overrunmeting beschikbaar; de Console rapporteert die daarom niet als gemeten waarde.
