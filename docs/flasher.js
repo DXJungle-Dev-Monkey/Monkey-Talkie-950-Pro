@@ -64,21 +64,19 @@ async function loadReleases() {
   pill(ui.releaseState, "Checking GitHub…");
   ui.releaseSelect.disabled = true;
   try {
-    const [latest, list] = await Promise.all([
-      jsonResponse(`${API}/releases/latest`).catch(() => null),
-      jsonResponse(`${API}/releases?per_page=30`).catch(() => []),
-    ]);
-    const merged = [latest, ...(Array.isArray(list) ? list : [])].filter(usableRelease);
-    const byTag = new Map(merged.map((r) => [r.tag_name, r]));
-    releaseRows = [...byTag.values()];
-    const latestTag = latest && usableRelease(latest) ? latest.tag_name : releaseRows[0]?.tag_name;
-    ui.releaseSelect.replaceChildren();
-    if (!releaseRows.length) {
-      ui.releaseSelect.add(new Option("No published stable Monkey Talkie release", ""));
-      pill(ui.releaseState, "No stable release", "error");
-      setStatus(ui.firmwareMessage, "No official stable release is published yet. Development builds are never offered here.");
-      return;
+    // GitHub release downloads lack reliable CORS headers. Pages packages the verified
+    // stable release at build time and serves it from this origin.
+    const catalog = await jsonResponse("./releases/latest.json");
+    const release = catalog?.release;
+    const firmwareAsset = catalog?.firmware;
+    const meta = catalog?.metadata;
+    if (!usableRelease(release) || !firmwareAsset?.url || !firmwareAsset?.digest) {
+      throw new Error("The packaged stable release catalogue is invalid.");
     }
+    validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
+    releaseRows = [{ ...release, metadata: meta, firmware: firmwareAsset }];
+    const latestTag = release.tag_name;
+    ui.releaseSelect.replaceChildren();
     releaseRows.forEach((r) => ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · ${new Date(r.published_at).toLocaleDateString()}`, r.tag_name)));
     ui.releaseSelect.value = latestTag;
     ui.releaseSelect.disabled = false;
@@ -93,18 +91,8 @@ async function loadReleases() {
 
 async function getVerifiedMetadata(release) {
   if (!usableRelease(release)) throw new Error("This is not a published stable Monkey Talkie release.");
-  const metadataAsset = release.assets.find((a) => a.name === "release-metadata.json");
-  const firmwareAsset = release.assets.find((a) => a.name.endsWith(".ffw") && a.name.startsWith("MonkeyTalkie950Pro-v"));
-  if (!metadataAsset?.browser_download_url || !metadataAsset.digest || !firmwareAsset?.browser_download_url) {
-    throw new Error("The release is missing a verifiable metadata or .ffw asset.");
-  }
-  const bytes = new Uint8Array(await (await fetch(metadataAsset.browser_download_url, { cache: "no-store" })).arrayBuffer());
-  const actualMetadataHash = await sha256Hex(bytes);
-  if (actualMetadataHash !== metadataAsset.digest.replace(/^sha256:/i, "").toLowerCase()) {
-    throw new Error("The release metadata failed GitHub's SHA-256 integrity check.");
-  }
-  const meta = JSON.parse(new TextDecoder().decode(bytes));
-  validateReleaseMetadata(release, meta, firmwareAsset);
+  const { metadata: meta, firmware: firmwareAsset } = release;
+  validateReleaseMetadata(release, meta, { name: firmwareAsset?.name, digest: firmwareAsset?.digest });
   return { meta, firmwareAsset };
 }
 
@@ -160,7 +148,7 @@ async function prepareFfw(bytes, name, releaseInfo = null) {
 }
 
 async function fetchFirmware(candidate) {
-  const response = await fetch(candidate.asset.browser_download_url, { cache: "no-store" });
+  const response = await fetch(candidate.asset.url, { cache: "no-store" });
   if (!response.ok) throw new Error(`Firmware download failed (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   return prepareFfw(bytes, candidate.asset.name, candidate);

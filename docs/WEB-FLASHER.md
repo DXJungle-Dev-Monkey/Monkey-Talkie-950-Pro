@@ -21,9 +21,9 @@ An unsuccessful build never creates or updates a public release. The workflow ma
 
 ## Web flasher behavior
 
-The page reads GitHub's `/releases/latest` and published release list, then accepts only non-draft, non-prerelease `monkey-vMAJOR.MINOR.PATCH` releases with matching metadata. It never uses a branch head, commit, prerelease or Actions artifact. A release upload becomes visible automatically without editing the page.
+The Pages workflow reads GitHub's `/releases/latest`, accepts only a non-draft, non-prerelease `monkey-vMAJOR.MINOR.PATCH` release, verifies its metadata and FFW against GitHub's SHA-256 digests, and packages both with the site. The browser then downloads the same-origin FFW and checks its digest and internal FFW hashes before flashing. This avoids browser CORS failures on GitHub's release download CDN. It never uses a branch head, prerelease or Actions artifact. Publishing a stable release automatically dispatches a Pages refresh; the page source does not need editing.
 
-The page builds the Ferrite update core from the exact commit in `release/ferrite-console-core-rev.txt`; the Pages workflow uploads the generated WebAssembly files with the site. That core performs the FFW checks and generates the known bootloader frames and SPI write plan. The update writes only the MCU application plus manifest-approved Ferrite SPI regions; the bootloader, calibration sector, update area and user radio settings are outside the write plan.
+The page builds the Ferrite update core from the exact commit in `release/ferrite-console-core-rev.txt`, together with the Ferrite crate sources at the Pages workflow's commit. The workflow uploads the generated WebAssembly files with the site. That core performs the FFW checks and generates the known bootloader frames and SPI write plan. The update writes only the MCU application plus manifest-approved Ferrite SPI regions; the bootloader, calibration sector, update area and user radio settings are outside the write plan.
 
 For the first deployment, set **Repository Settings → Pages → Build and deployment → Source** to **GitHub Actions**. Later pushes to `main` that change `docs/` deploy the page automatically. A stable release is visible through the GitHub Releases API without a Pages rebuild.
 

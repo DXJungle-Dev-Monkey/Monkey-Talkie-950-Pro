@@ -13,6 +13,7 @@ on:
         type: string
 
 permissions:
+  actions: write
   contents: write
 
 concurrency:
@@ -88,3 +89,7 @@ jobs:
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
             --jq 'if .isDraft and ([.assets[].name] | any(endswith(".ffw"))) and ([.assets[].name] | any(. == "release-metadata.json")) and ([.assets[].name] | any(. == "SHA256SUMS")) then "ok" else error("release assets missing or release is not a draft") end' >/dev/null
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Refresh the web flasher with the new stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
