@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import os
 import re
 import urllib.request
 from pathlib import Path
@@ -15,7 +16,11 @@ FORMAT = "dxjungle-monkey-talkie-release-1"
 
 
 def get_bytes(url):
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "DX-Jungle-Web-Flasher"})
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DX-Jungle-Web-Flasher"}
+    token = os.environ.get("GH_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.read()
 
