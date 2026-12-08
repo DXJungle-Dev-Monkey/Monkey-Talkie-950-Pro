@@ -82,7 +82,7 @@ async function loadReleases() {
     releaseRows.forEach((r) => ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · ${new Date(r.published_at).toLocaleDateString()}`, r.tag_name)));
     ui.releaseSelect.value = latestTag;
     ui.releaseSelect.disabled = false;
-    pill(ui.releaseState, "Stable release available", "ok");
+    pill(ui.releaseState, "DX Jungle approved", "ok");
     await chooseRelease(latestTag);
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
