@@ -40,6 +40,10 @@ jobs:
           fi
           git clone --filter=blob:none --no-checkout https://github.com/FerriteFW/console.git "$RUNNER_TEMP/ferrite-console"
           git -C "$RUNNER_TEMP/ferrite-console" checkout --detach "$revision"
+      - name: Check out Ferrite crates used by the Console core
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro.git "$RUNNER_TEMP/ferrite"
+          git -C "$RUNNER_TEMP/ferrite" checkout --detach "$GITHUB_SHA"
       - name: Build the update core from the pinned source
         working-directory: ${{ runner.temp }}/ferrite-console
         run: |
