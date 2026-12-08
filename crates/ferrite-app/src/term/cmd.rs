@@ -1811,13 +1811,13 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
             if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            out.push(b'R');
+            out.push(b"R");
             flex_hex(&mut out, s.last_raw_codeword);
-            out.push(b' ');
-            out.push(b'C');
+            out.push(b" ");
+            out.push(b"C");
             flex_hex(&mut out, s.last_corrected_codeword);
-            out.push(b' ');
-            out.push(b'B');
+            out.push(b" ");
+            out.push(b"B");
             flex_hex(&mut out, s.last_bad_codeword);
             Ok(Done::Said(out))
         }
@@ -1828,7 +1828,7 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
 fn flex_hex(out: &mut Msg, value: u32) {
     for nibble in (0..8).rev() {
         let d = ((value >> (nibble * 4)) & 0xF) as u8;
-        out.push(if d < 10 { b'0' + d } else { b'A' + d - 10 });
+        out.push(&[if d < 10 { b'0' + d } else { b'A' + d - 10 }]);
     }
 }
 
