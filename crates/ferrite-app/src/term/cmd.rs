@@ -341,7 +341,7 @@ fn trim(s: &[u8]) -> &[u8] {
 
 /// Same letters, case and spaces aside ("night red" is "Night red", "12.5khz" is "12.5 kHz").
 fn same(a: &[u8], b: &[u8]) -> bool {
-    // spaces don't count, and a middle dot (UTF-8 C2 B7) reads as "." ("A·B first" is typed "A.B first")
+    // spaces don't count, and a middle dot (UTF-8 C2 B7) reads as "." ("A�B first" is typed "A.B first")
     let fold = |c: &u8| (*c != b' ' && *c != 0xC2).then_some(if *c == 0xB7 { b'.' } else { *c });
     let mut x = a.iter().filter_map(fold);
     let mut y = b.iter().filter_map(fold);
@@ -1279,7 +1279,7 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
             if v > ferrite_core::decoders::CAPCODE_MAX {
                 return Err(no!(t, "{}: a capcode up to 2097151, or None", name));
             }
-            app.set.pocsag_cap = v;
+            if app.set.p2000_mode { app.set.p2000_cap = v; } else { app.set.pocsag_cap = v; }
         }
         [5, 9, 2] | [5, 5, 3] if same(want, b"none") => groups::reset(app, p),
         // APRS-50: the comment as written (a dump line's '#' starts its note, so none in it)
@@ -1293,7 +1293,7 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
         [5, 4] | [4, 2, 3] => {
             let fs = if p == [5, 4] { crate::screens::entry::FreqSet::Aprs } else { crate::screens::entry::FreqSet::Pager };
             let f = ferrite_core::freq::parse(want).ok_or_else(|| no!(t, "{}: a frequency in MHz, e.g. 145.495", name))?;
-            let now = if p == [5, 4] { app.aprs_freq() } else { app.set.pocsag_freq };
+            let now = if p == [5, 4] { app.aprs_freq() } else if app.set.p2000_mode { app.set.p2000_freq } else { app.set.pocsag_freq };
             // `get` and `dump` show 3 decimals: the value as shown is the value kept (439.987 stays 439.9875)
             if ferrite_ui::widgets::freq3(now).as_bytes() != want {
                 if let Err(why) = fs.set_setting(app, f) {
@@ -1634,6 +1634,7 @@ enum C {
     Bench(u8),
     #[cfg(feature = "bench")]
     Acars,
+    Flex,
 }
 
 /// The commands by name (TERM-12): one table, looked up once; the arguments are each command's.
@@ -1654,6 +1655,7 @@ const CMDS: &[(&str, C)] = &[
     ("?", C::Help),
     ("dump", C::Dump),
     ("gps", C::Gps),
+    ("flex", C::Flex),
     #[cfg(feature = "bench")]
     ("mem", C::Mem(false)),
     #[cfg(feature = "bench")]
@@ -1699,6 +1701,13 @@ pub fn run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, line: &[u8], lo
     let mut t = Toks::new(line);
     // Decision 347: a user build has no line commands (Console uses the records); the compiler drops them.
     if !cfg!(feature = "line-cmds") {
+        if !loading {
+            match t.next() {
+                Ok(Some(Tok::Word(w))) if same(w, b"flex") => return flex_diag(&mut t).map_err(|_| t.e),
+                Ok(_) => {}
+                Err(No) => return Err(t.e),
+            }
+        }
         let _ = no!(t, "Line commands: not in this build.");
         return Err(t.e);
     }
@@ -1745,6 +1754,7 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
         C::Help => Ok(Done::List(List::Help)),
         C::Dump => Ok(Done::Dump),
         C::Gps => gps(t),
+        C::Flex => flex_diag(t),
         #[cfg(feature = "bench")]
         C::Mem(words) => mem(t, words),
         #[cfg(feature = "bench")]
@@ -1756,6 +1766,69 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
         C::Load => Ok(Done::Load),
         C::Sat => sat(st, t, loading),
         C::Clear => clear(app, st, t),
+    }
+}
+
+/// A receive-only FLEX diagnostic switch and compact counter snapshot. Work in
+/// the sample callback is limited to counter increments; formatting is here.
+fn flex_diag(t: &mut Toks) -> Result<Done, No> {
+    const USAGE: Txt = txt!("flex [stats|words|debug on|off]");
+    match t.next()? {
+        Some(Tok::Word(w)) if same(w, b"debug") => {
+            let on = match t.next()? {
+                Some(Tok::Word(w)) if same(w, b"on") => true,
+                Some(Tok::Word(w)) if same(w, b"off") => false,
+                _ => return Err(t.say_t(USAGE)),
+            };
+            if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
+            ferrite_core::flexdiag::set_enabled(on);
+            Ok(Done::Said(msg!("FLEX debug {}; counters reset", if on { "on" } else { "off" })))
+        }
+        None => {
+            let s = ferrite_core::flexdiag::snapshot();
+            let mut out = Msg::new();
+            put!(out, "24k/1600 F{} S{}/{} W{} BCH{}/{}/{}/{} AV{}/{} P{} PE{} T{}",
+                s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999), s.codewords.min(99_999),
+                s.corrected_one.min(99_999), s.corrected_two.min(99_999),
+                s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
+                s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
+                s.parity_corrections.min(99_999), s.max_timing_error_samples);
+            Ok(Done::Said(out))
+        }
+        Some(Tok::Word(w)) if same(w, b"stats") => {
+            if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
+            let s = ferrite_core::flexdiag::snapshot();
+            let mut out = Msg::new();
+            put!(out, "24k/1600 F{} S{}/{} W{} BCH{}/{}/{}/{} AV{}/{} P{} PE{} T{}",
+                s.frames.min(99_999), s.syncs.min(99_999), s.lost_syncs.min(99_999), s.codewords.min(99_999),
+                s.corrected_one.min(99_999), s.corrected_two.min(99_999),
+                s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
+                s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
+                s.parity_corrections.min(99_999), s.max_timing_error_samples);
+            Ok(Done::Said(out))
+        }
+        Some(Tok::Word(w)) if same(w, b"words") => {
+            if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
+            let s = ferrite_core::flexdiag::snapshot();
+            let mut out = Msg::new();
+            out.push(b"R");
+            flex_hex(&mut out, s.last_raw_codeword);
+            out.push(b" ");
+            out.push(b"C");
+            flex_hex(&mut out, s.last_corrected_codeword);
+            out.push(b" ");
+            out.push(b"B");
+            flex_hex(&mut out, s.last_bad_codeword);
+            Ok(Done::Said(out))
+        }
+        _ => Err(t.say_t(USAGE)),
+    }
+}
+
+fn flex_hex(out: &mut Msg, value: u32) {
+    for nibble in (0..8).rev() {
+        let d = ((value >> (nibble * 4)) & 0xF) as u8;
+        out.push(&[if d < 10 { b'0' + d } else { b'A' + d - 10 }]);
     }
 }
 
@@ -2821,7 +2894,7 @@ pub fn list_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &ferrit
     }
 }
 
-static HELP: [Txt; 22] = [
+static HELP: [Txt; 23] = [
     txt!("Commands: type : then one of these, and Enter. A dump is made of the same lines."),
     txt!(""),
     txt!("  set 0 7 1 Dark         a setting, by its number in the radio's menu"),
@@ -2843,6 +2916,7 @@ static HELP: [Txt; 22] = [
     txt!("  sat                    the satellites; sat add pastes a TLE or OMM CSV, sat del N"),
     txt!("  clear channels N       delete every channel (N: how many there are)"),
     txt!("  gps                    the GPS module's last GGA sentence, its age and heights"),
+    txt!("  flex debug on|off      FLEX counters; stats shows sync/BCH/timing; words shows last raw/corrected codewords"),
     txt!("  xb   xb start  xb stop the crossband repeater: its state; start it as its # does; stop it"),
 ];
 /// TERM-38: the bench commands' help in a bench build, or where they are in a user build.
@@ -2984,3 +3058,4 @@ mod tests {
         assert_eq!(super::tle_id(b"1 "), None, "too short");
     }
 }
+

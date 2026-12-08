@@ -43,7 +43,7 @@ impl PagerName {
 /// view to put in the capcode's place. Pages are logged without it, so a name given later shows on the older pages
 /// too.
 pub fn page_named(d: &dyn crate::data::Data, e: &mut Event) {
-    if e.src == Src::Pocsag && e.name.is_empty() {
+    if e.src.is_pager() && e.name.is_empty() {
         if let Some(n) = d.pager_name_of(e.id) {
             e.name = Buf::from(n.as_bytes());
         }
@@ -83,13 +83,13 @@ pub fn log_parts(head: &Event, p: &Page, log: &mut dyn FnMut(&Event) -> bool) {
 #[inline(never)]
 pub fn page_text(d: &dyn crate::data::Data, i: u16, head: &Event, out: &mut Buf<{ crate::data::PAGE_MAX }>) {
     out.set(head.text.as_bytes());
-    if head.src != Src::Pocsag || head.part & crate::data::PART_LONG == 0 {
+    if !head.src.is_pager() || head.part & crate::data::PART_LONG == 0 {
         return;
     }
     let mut want = 1;
     for j in (i.saturating_sub(PART_LOOK)..i).rev() {
         let Some(e) = d.event(j) else { continue };
-        if e.src != Src::Pocsag || e.id != head.id {
+        if !e.src.is_pager() || e.id != head.id {
             continue; // another event in between
         }
         if e.part & 3 != want {
@@ -120,7 +120,7 @@ impl App {
 
     /// DEC-23: the speed 0 4 2 5 sets, in baud.
     pub fn pager_baud(&self) -> u16 {
-        ferrite_core::pagerrx::BAUDS[self.set.pocsag_fast as usize % 2]
+        if self.set.p2000_mode { 0 } else { ferrite_core::pagerrx::BAUDS[self.set.pocsag_fast as usize % 2] }
     }
 
     /// Whether the DSP task should run the pager decoder (DEC-18: it gets the slot when APRS doesn't want it).
@@ -133,13 +133,13 @@ impl App {
     /// event log record to keep (INBOX-6). `names` are the pager names (DEC-24, the store's). None when it is
     /// dropped.
     pub fn pager_hit(&mut self, p: &Page, live: &LiveAll, names: &dyn crate::data::Data) -> Option<Event> {
-        let cap = self.set.pocsag_cap;
+        let cap = if self.set.p2000_mode { self.set.p2000_cap } else { self.set.pocsag_cap };
         if cap != 0 && p.capcode != cap {
             return None;
         }
         let name = names.pager_name_of(p.capcode);
         // DEC-24.2: Named only keeps the named capcodes' pages (the capcode filter, when set, goes first)
-        if cap == 0 && self.set.pocsag_named && name.is_none() {
+        if cap == 0 && !self.set.p2000_mode && self.set.pocsag_named && name.is_none() {
             return None;
         }
         // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names or a named one (a
@@ -148,17 +148,21 @@ impl App {
             self.pages_hidden = self.pages_hidden.saturating_add(1);
             return None;
         }
-        let s = &self.set;
+        let p2000_mode = self.set.p2000_mode;
         let slot = self.pager_slot(live).unwrap_or(0);
-        let freq = s.pocsag_freq;
+        let freq = if p2000_mode { self.set.p2000_freq } else { self.set.pocsag_freq };
         let mut head = Buf::<20>::new();
         // DEC-24.1: the name in the capcode's place
+        let prefix: &[u8] = if p2000_mode { b"P2000 " } else { b"POCSAG " };
         match &name {
             Some(n) => {
-                head.push(b"Pager ");
+                head.push(prefix);
                 head.push(n.as_bytes());
             }
-            None => _ = uwrite!(head, "Pager {}", p.capcode),
+            None => {
+                head.push(prefix);
+                let _ = uwrite!(head, "{}", p.capcode);
+            }
         }
         let text: &[u8] = if p.len == 0 { b"(tone only)" } else { p.text() };
         self.notify_decode(head.as_bytes(), text);
@@ -168,7 +172,8 @@ impl App {
         self.last_page_name = name.unwrap_or_default();
         // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
         let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
-        Some(Event { part, src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
+        let src = if p2000_mode { Src::P2000 } else { Src::Pocsag };
+        Some(Event { part, src, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
     }
 
     /// DEC-4.3: whether this page is one shown in the last [`REPEAT_S`] (the same capcode, function and text);
@@ -222,6 +227,23 @@ mod tests {
         assert!(!t.app.pager_wanted(&live));
     }
 
+    /// DEC-20: P2000's automatic speaker mute is derived and leaves the decoder route and any user mute intact.
+    #[test]
+    fn p2000_mutes_only_the_speaker_and_restores_prior_state() {
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        let c = 1 << crate::aprs::APRS_SLOT;
+        t.app.set_pager_mode(2);
+        assert_ne!(t.app.radio_mute() & c, 0, "P2000 suppresses C speaker audio");
+        assert_eq!(t.app.mute & c, 0, "the automatic mute is not persisted as a user mute");
+        t.app.set_pager_mode(1);
+        assert_eq!(t.app.radio_mute() & c, 0, "switching back to POCSAG restores the user's prior audio state");
+
+        t.app.mute |= c;
+        t.app.set_pager_mode(2);
+        t.app.set_pager_mode(0);
+        assert_ne!(t.app.radio_mute() & c, 0, "an existing user mute stays in force after P2000 is disabled");
+    }
+
     #[test]
     fn capcode_filter_and_the_record() {
         let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
@@ -236,6 +258,10 @@ mod tests {
         t.app.set.pocsag_cap = 42;
         assert!(t.app.pager_hit(&page(1_234_567, b"NOT FOR US"), &live, &crate::sample::Sample::new()).is_none(), "filtered");
         assert!(t.app.pager_hit(&page(42, b""), &live, &crate::sample::Sample::new()).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
+        t.app.set.p2000_mode = true;
+        let p2000 = t.app.pager_hit(&page(314_159, b"TEST P2000 EVENT"), &live, &crate::sample::Sample::new()).expect("P2000 logged");
+        assert_eq!(p2000.src, crate::data::Src::P2000, "FLEX pages get the P2000 event source");
+        assert!(p2000.src.is_pager(), "P2000 remains included in pager counters and read actions");
     }
 
     /// DEC-4.2: tone-only pages, and pages without a letter or digit, are dropped (no toast, no record, counted as

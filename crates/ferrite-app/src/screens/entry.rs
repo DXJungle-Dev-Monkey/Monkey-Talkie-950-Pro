@@ -65,7 +65,11 @@ impl FreqSet {
             FreqSet::Aprs => app.set_aprs_freq(f),
             FreqSet::Pager if !(mhz(136)..=mhz(520)).contains(&f) => Err("Out of range: pagers take 136-520 MHz"),
             FreqSet::Pager => {
-                app.set.pocsag_freq = f; // saved with the settings, as the knob's change
+                if app.set.p2000_mode {
+                    app.set.p2000_freq = f;
+                } else {
+                    app.set.pocsag_freq = f;
+                }
                 app.pager_retune(); // DEC-20
                 Ok(())
             }
@@ -125,7 +129,7 @@ impl FreqSet {
     pub fn current(self, app: &App, store: &impl ChannelStore) -> Option<Freq10> {
         match self {
             FreqSet::Aprs => Some(app.aprs_freq()),
-            FreqSet::Pager => Some(app.set.pocsag_freq),
+            FreqSet::Pager => Some(if app.set.p2000_mode { app.set.p2000_freq } else { app.set.pocsag_freq }),
             FreqSet::RangeStart(i) => store.data().preset(i).map(|p| p.start),
             FreqSet::RangeEnd(i) => store.data().preset(i).map(|p| p.end),
         }

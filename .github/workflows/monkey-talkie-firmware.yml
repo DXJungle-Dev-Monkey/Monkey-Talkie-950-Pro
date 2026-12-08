@@ -3,7 +3,7 @@ name: Monkey Talkie firmware
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
 
 permissions:
   contents: read
@@ -23,8 +23,14 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install -r tools/requirements.txt
+      - name: Test P2000 FLEX decoder
+        run: cargo test -p uflex
       - name: Build firmware and flash package
-        run: tools/mkbtf.sh tx
+        run: |
+          if ! tools/mkbtf.sh tx; then
+            python3 tools/stackcheck.py -v || true
+            exit 1
+          fi
       - name: Publish flash files
         uses: actions/upload-artifact@v5
         with:
