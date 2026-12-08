@@ -56,6 +56,7 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / firmware_asset["name"]).write_bytes(firmware_bytes)
+    (OUT / "release-metadata.json").write_bytes(metadata_bytes)
     (OUT / "latest.json").write_text(json.dumps({
         "release": {
             "name": release.get("name"), "tag_name": release["tag_name"],
@@ -63,8 +64,8 @@ def main():
             "published_at": release.get("published_at"), "body": release.get("body", ""),
             "assets": [{"name": metadata_asset["name"]}, {"name": firmware_asset["name"]}],
         },
-        "metadata": metadata,
-        "firmware": {"name": firmware_asset["name"], "digest": firmware_asset["digest"], "url": f"./{firmware_asset['name']}"},
+        "metadata_url": "./release-metadata.json",
+        "firmware": {"name": firmware_asset["name"], "digest": firmware_asset["digest"], "url": f"./releases/{firmware_asset['name']}"},
         "metadata_sha256": metadata_asset["digest"],
     }, indent=2) + "\n", encoding="utf-8")
     print(f"Packaged {release['tag_name']} for Pages; FFW SHA-256 {firmware_digest}")

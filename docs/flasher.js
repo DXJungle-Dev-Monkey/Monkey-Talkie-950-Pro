@@ -69,10 +69,17 @@ async function loadReleases() {
     const catalog = await jsonResponse("./releases/latest.json");
     const release = catalog?.release;
     const firmwareAsset = catalog?.firmware;
-    const meta = catalog?.metadata;
-    if (!usableRelease(release) || !firmwareAsset?.url || !firmwareAsset?.digest) {
+    if (!usableRelease(release) || !catalog?.metadata_url || !catalog?.metadata_sha256 || !firmwareAsset?.url || !firmwareAsset?.digest) {
       throw new Error("The packaged stable release catalogue is invalid.");
     }
+    const metadataResponse = await fetch(catalog.metadata_url, { cache: "no-store" });
+    if (!metadataResponse.ok) throw new Error(`Release metadata download failed (${metadataResponse.status}).`);
+    const metadataBytes = new Uint8Array(await metadataResponse.arrayBuffer());
+    const metadataSha = await sha256Hex(metadataBytes);
+    if (metadataSha !== catalog.metadata_sha256.replace(/^sha256:/i, "").toLowerCase()) {
+      throw new Error("The packaged release metadata failed its SHA-256 integrity check.");
+    }
+    const meta = JSON.parse(new TextDecoder().decode(metadataBytes));
     validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
     releaseRows = [{ ...release, metadata: meta, firmware: firmwareAsset }];
     const latestTag = release.tag_name;
@@ -85,7 +92,7 @@ async function loadReleases() {
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
     pill(ui.releaseState, "Offline / unavailable", "error");
-    setStatus(ui.firmwareMessage, `${e.message} You can choose a local .ffw file instead.`, "error");
+    setStatus(ui.firmwareMessage, `${e.message} The firmware will not be enabled without verified release data.`, "error");
   }
 }
 
