@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Package the latest stable FFW for same-origin use by GitHub Pages."""
+
+import hashlib
+import json
+import re
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs" / "releases"
+API = "https://api.github.com/repos/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/releases/latest"
+TAG = re.compile(r"^monkey-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+FORMAT = "dxjungle-monkey-talkie-release-1"
+
+
+def get_bytes(url):
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "DX-Jungle-Web-Flasher"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def digest_matches(expected, data, label):
+    actual = hashlib.sha256(data).hexdigest()
+    expected = (expected or "").removeprefix("sha256:").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected) or actual != expected:
+        raise SystemExit(f"{label} SHA-256 does not match GitHub release metadata.")
+    return actual
+
+
+def main():
+    release = json.loads(get_bytes(API))
+    match = TAG.fullmatch(release.get("tag_name", ""))
+    if release.get("draft") is not False or release.get("prerelease") is not False or not match:
+        raise SystemExit("Latest GitHub release is not a published stable Monkey Talkie release.")
+
+    assets = release.get("assets", [])
+    metadata_asset = next((asset for asset in assets if asset.get("name") == "release-metadata.json"), None)
+    firmware_asset = next((asset for asset in assets if asset.get("name", "").startswith("MonkeyTalkie950Pro-v") and asset.get("name", "").endswith(".ffw")), None)
+    if not metadata_asset or not firmware_asset:
+        raise SystemExit("Latest stable release is missing its metadata or FFW asset.")
+
+    metadata_bytes = get_bytes(metadata_asset["browser_download_url"])
+    digest_matches(metadata_asset.get("digest"), metadata_bytes, "Release metadata")
+    metadata = json.loads(metadata_bytes)
+    expected_version = ".".join(match.groups())
+    if metadata.get("format") != FORMAT or metadata.get("monkey_talkie_version") != expected_version:
+        raise SystemExit("Release metadata format or Monkey Talkie version does not match the stable tag.")
+    if metadata.get("firmware", {}).get("file") != firmware_asset["name"]:
+        raise SystemExit("Release firmware filename does not match its metadata.")
+
+    firmware_bytes = get_bytes(firmware_asset["browser_download_url"])
+    firmware_digest = digest_matches(firmware_asset.get("digest"), firmware_bytes, "Firmware")
+    if firmware_digest != metadata["firmware"].get("sha256", "").lower():
+        raise SystemExit("Firmware SHA-256 does not match the release metadata.")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / firmware_asset["name"]).write_bytes(firmware_bytes)
+    (OUT / "release-metadata.json").write_bytes(metadata_bytes)
+    (OUT / "latest.json").write_text(json.dumps({
+        "release": {
+            "name": release.get("name"), "tag_name": release["tag_name"],
+            "draft": False, "prerelease": False,
+            "published_at": release.get("published_at"), "body": release.get("body", ""),
+            "assets": [{"name": metadata_asset["name"]}, {"name": firmware_asset["name"]}],
+        },
+        "metadata_url": "./release-metadata.json",
+        "firmware": {"name": firmware_asset["name"], "digest": firmware_asset["digest"], "url": f"./releases/{firmware_asset['name']}"},
+        "metadata_sha256": metadata_asset["digest"],
+    }, indent=2) + "\n", encoding="utf-8")
+    print(f"Packaged {release['tag_name']} for Pages; FFW SHA-256 {firmware_digest}")
+
+
+if __name__ == "__main__":
+    main()
