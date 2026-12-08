@@ -1,4 +1,75 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DX Jungle | Monkey Talkie Web Flasher</title><style>
-:root{color-scheme:dark;--green:#80d94b;--muted:#a5b7a5}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#193b25,#101810 65%);color:#f4f7f2;font:16px/1.6 system-ui,sans-serif;min-height:100vh}main{max-width:780px;margin:auto;padding:36px 20px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #34543a;padding-bottom:18px}a{color:var(--green)}.brand{font-size:24px;font-weight:900;color:white;text-decoration:none}.brand span{color:var(--green)}.hero{text-align:center;padding:40px 0 24px}.hero img{width:180px;max-width:60%;border-radius:16px}h1{font-size:clamp(28px,6vw,48px);line-height:1.1;margin:20px 0 12px}h2{font-size:20px;margin-top:0}.tag{color:var(--green);font-size:13px;letter-spacing:2px;text-transform:uppercase;font-weight:bold}.panel{background:#15251b;border:1px solid #36533d;border-radius:16px;padding:24px;margin:16px 0}.muted{color:var(--muted)}.status{border-left:3px solid #e8bc60;padding-left:14px;color:#e8bc60}li{margin:7px 0}footer{text-align:center;color:var(--muted);padding:24px 0;font-size:14px}</style></head>
-<body><main><header><a class="brand" href="https://dxjungle.nl/"><span>DX</span> JUNGLE</a><a href="https://github.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro">GitHub ↗</a></header><section class="hero"><img src="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/assets/startup/monkey-talkie-950-pro.png" alt="Monkey Talkie 950 Pro project logo"><p class="tag">DX Jungle firmware project</p><h1>Monkey Talkie 950 Pro<br>Web Flasher</h1><p class="muted">Radtel RT-950 Pro · Bajeton BJ-9000</p></section><section class="panel"><h2>Firmware installation</h2><p class="status">Coming soon — browser flashing is not yet available.</p><p>We are preparing a browser-based installation experience. No device connection or firmware writing is enabled on this page.</p><p>For now, follow the <a href="https://github.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro#installation">existing installation instructions</a> using Ferrite Console.</p></section><section class="panel"><h2>Before flashing</h2><ul><li>Confirm your exact radio model.</li><li>Fully charge your battery and back up your radio.</li><li>Use a reliable USB data cable.</li><li>Review the recovery instructions in the <a href="https://ferritefw.dev/manual/">Ferrite manual</a>.</li></ul></section><section class="panel"><h2>Channel presets</h2><p class="muted">CHIRP-style CSV downloads for your radio. Import compatibility is not yet tested.</p><ul><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/PMR446.csv">PMR446.csv</a></li><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/CB-EU.csv">CB-EU.csv</a></li><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/LPD433.csv">LPD433.csv</a></li><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-2m-EU.csv">Amateur-2m-EU.csv</a></li><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-70cm-EU.csv">Amateur-70cm-EU.csv</a></li><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Marine-VHF-EU.csv">Marine-VHF-EU.csv</a></li><li><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/All-Channels-EU.csv">All-Channels-EU.csv</a></li></ul></section><footer>Unofficial Ferrite-based project · <a href="https://dxjungle.nl/">dxjungle.nl</a><br>No bananas, no radio.</footer></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101810">
+  <title>DX Jungle | Monkey Talkie 950 Pro Web Flasher</title>
+  <link rel="stylesheet" href="./flasher.css">
+  <script type="module" src="./flasher.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="brand" href="https://dxjungle.nl/" aria-label="DX Jungle home"><span>DX</span> JUNGLE</a>
+      <a href="https://github.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro">GitHub repository ↗</a>
+    </header>
+
+    <section class="hero">
+      <img src="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/assets/startup/monkey-talkie-950-pro.png" alt="Monkey Talkie 950 Pro logo">
+      <p class="tag">DX Jungle firmware project</p>
+      <h1>Monkey Talkie 950 Pro<br>Web Flasher</h1>
+      <p class="muted">Radtel RT-950 Pro · Bajeton BJ-9000</p>
+    </section>
+
+    <section class="panel" aria-labelledby="firmware-title">
+      <div class="panel-heading"><div><p class="eyebrow">Stable release</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
+      <label for="release-select">Available official releases</label>
+      <select id="release-select" disabled><option>Loading…</option></select>
+      <div class="version-grid">
+        <div><span>Monkey Talkie</span><strong id="monkey-version">—</strong></div>
+        <div><span>Ferrite base</span><strong id="ferrite-version">—</strong></div>
+        <div><span>Released</span><strong id="release-date">—</strong></div>
+        <div><span>SHA-256</span><code id="firmware-sha">—</code></div>
+      </div>
+      <details><summary>Release notes</summary><div id="release-notes" class="release-notes muted">Choose a release to view its notes.</div></details>
+      <p id="firmware-message" class="status" aria-live="polite">The page offers published stable releases only.</p>
+      <div class="row">
+        <button id="refresh-releases" class="button secondary" type="button">Refresh releases</button>
+        <label class="button secondary file-button">Choose local .ffw<input id="firmware-file" type="file" accept=".ffw,application/zip"></label>
+      </div>
+      <p id="local-file-note" class="muted small">Local files are checked for structure, model, protected flash ranges and internal hashes. Verify the source yourself.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="radio-title">
+      <div class="panel-heading"><div><p class="eyebrow">USB · Web Serial</p><h2 id="radio-title">Radio connection</h2></div><span id="connection-state" class="pill">Not connected</span></div>
+      <p class="muted">Use Chrome or Edge on a desktop computer, a USB data cable and a radio already running compatible Ferrite firmware. Close CHIRP, Ferrite Console and other serial programs first.</p>
+      <div id="radio-info" class="radio-info">No radio detected.</div>
+      <div class="row"><button id="connect-radio" class="button primary" type="button">Connect radio</button><button id="disconnect-radio" class="button secondary" type="button" disabled>Disconnect</button></div>
+    </section>
+
+    <section class="panel" aria-labelledby="install-title">
+      <p class="eyebrow">Firmware update</p><h2 id="install-title">Install firmware</h2>
+      <ul class="before-flash"><li>Use a fully charged battery. The radio battery reading is checked when available.</li><li>Keep the cable connected and do not switch off the radio during the update.</li><li>The update writes the firmware application and validated Ferrite data files. It does not write the bootloader or calibration area.</li><li>Save a radio backup before your first firmware update.</li></ul>
+      <div class="battery-row"><span id="battery-text">Battery: connect the radio to check.</span><label><input id="battery-confirm" type="checkbox"> I have charged the radio and want to continue if its battery cannot be read or is below 50%.</label></div>
+      <div class="progress-wrap"><div id="progress-bar" role="progressbar" aria-label="Firmware update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span id="progress-text">Ready when a verified firmware and supported radio are selected.</span></div>
+      <p id="flash-status" class="status" aria-live="polite">No firmware is being written.</p>
+      <button id="flash-button" class="button primary flash" type="button" disabled>Flash selected firmware</button>
+      <p class="muted small">This update file is unsigned. Stable releases are matched against GitHub release metadata and SHA-256 before use. Local files require your own source verification.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Compatibility and recovery</h2>
+      <p>The firmware image carries the RT-950 platform model identifier used by Ferrite’s bootloader. The project lists the Radtel RT-950 Pro and Bajeton BJ-9000 as supported; the USB cable itself cannot identify the radio model.</p>
+      <p>If a transfer stops, keep the radio powered and cable connected. The page will report the bootloader step. Reconnect and use the recovery instructions in the <a href="https://ferritefw.dev/manual/">Ferrite manual</a> or use Ferrite Console to resume an interrupted update.</p>
+      <p><a href="https://github.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro">Source code and release history</a> · <a href="https://dxjungle.nl/">dxjungle.nl</a></p>
+    </section>
+
+    <section class="panel presets">
+      <h2>Channel presets</h2><p class="muted">CSV presets for use with compatible programming tools.</p>
+      <div class="preset-links"><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/PMR446.csv">PMR446</a><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/CB-EU.csv">CB EU</a><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/LPD433.csv">LPD433</a><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-2m-EU.csv">2 m</a><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-70cm-EU.csv">70 cm</a><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Marine-VHF-EU.csv">Marine VHF</a><a href="https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/All-Channels-EU.csv">All EU channels</a></div>
+    </section>
+    <footer>Unofficial Ferrite-based project · <a href="https://dxjungle.nl/">DX Jungle</a><br>No bananas, no radio. 🐒</footer>
+  </main>
+</body>
+</html>
