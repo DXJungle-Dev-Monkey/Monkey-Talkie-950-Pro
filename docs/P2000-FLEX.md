@@ -63,3 +63,7 @@ flex detail vult flex stats aan met ongeldige/missende BIW's, BCH-beschadigde ad
 Een ? in een tekstpagina is een invulwaarde voor tekens uit een onherstelbaar codewoord. Een [ of ] is onderdeel van de FLEX-numerieke tekenset; herhaling wijst vaak op verkeerd gekozen vectorsoort, een beschadigde vector of inhoudelijke codewoordfouten. De interleaver gebruikt een vaste 8-way bitmapping. Als geldige BCH-codewoorden maar onzinnige vectoren/tekens verschijnen, rapporteer dan ook flex words en flex detail.
 
 De pagina-wachtrij teller meet alleen verlies nadat de decoder al een Page heeft gemaakt. Hij kan ontbrekende volledige gebeurtenissen verklaren bij drukte, maar geen beschadigde tekst binnen een pagina. De huidige firmware telt geen FLEX-specifieke ADC/DMA overrun en heeft geen per-frame RSSI of ruwe discriminatoropname; synchronisatieverlies tijdens de datablokken kan daarom niet sluitend aan RF versus sampleverlies worden toegewezen. Een opname van ruwe discriminator-samples is nodig om die stap te onderscheiden.
+
+## P2000 direct kiezen
+
+P2000 heeft ook een eigen instellingenroute: Menu 0 → 4 → 6. Daar staan Decode (Off/On), de frequentie (standaard 169.650 MHz), de optionele capcodefilter en de ontvangen pagina's. Decode On zet slot C op P2000 FLEX; Off geeft slot C weer vrij. De algemene Pager-keuze onder Menu 0 → 4 → 2 blijft beschikbaar voor POCSAG of P2000.
