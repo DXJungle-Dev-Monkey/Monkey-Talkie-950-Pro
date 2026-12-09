@@ -1811,8 +1811,8 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
             if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
             let s = ferrite_core::flexdiag::snapshot();
             let mut out = Msg::new();
-            put!(out, "mode{} BIW{} pair{} type{} len{} A{}/?{} N{}/?{} Q{}",
-                s.unsupported_modes.min(99_999), s.invalid_biw.min(99_999), s.bad_pairs.min(99_999), s.unsupported_vectors.min(99_999), s.invalid_page_vectors.min(99_999),
+            put!(out, "mode{} OVR{} BIW{} pair{} type{} len{} A{}/?{} N{}/?{} Q{}",
+                s.unsupported_modes.min(99_999), s.audio_overruns.min(99_999), s.invalid_biw.min(99_999), s.bad_pairs.min(99_999), s.unsupported_vectors.min(99_999), s.invalid_page_vectors.min(99_999),
                 s.alpha_pages.min(99_999), s.alpha_bad_words.min(99_999),
                 s.numeric_pages.min(99_999), s.numeric_bad_words.min(99_999),
                 s.page_queue_drops.min(99_999));
