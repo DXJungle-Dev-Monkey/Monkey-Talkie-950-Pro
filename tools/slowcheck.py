@@ -45,6 +45,7 @@ SLOW_TABLES = [
     (r">::end_tone(_heard)?\b", None, "the end tone's step list: once per unkey (on air, then heard on the radio, TONE-8.1)"),
     (r"ferrite_core::txplan::", None, "the transmit plan's band tables: once per key-up"),
     (r"uafsk::fsk::Fsk<.*>::new\b", None, "the AFSK demodulator's set-up: once when a decoder starts"),
+    (r"uflex::Receiver>::push_sample\\b", (0, 16), "FLEX symbol decision: a bounded lookup once per 1600-baud symbol, not per audio sample"),
     (r"upocsag::demod::Receiver.*>::(new|batch)\b", None, "POCSAG set-up, and the baud of a batch: once per batch"),
     (r"radio::start_chips", None, "BK4829 start-up registers (bk4829's init): once at power-on"),
     # The Radio task's own body is its start-up (the Radio struct's first state) and the wait loop; the per-tick work
