@@ -8,7 +8,7 @@
 
 ## Development firmware
 
-Every branch push, pull request and manual dispatch builds an unsigned `.ffw` and `.btf` into a 30-day Actions artifact. The artifact includes the commit ID, both version numbers and SHA-256 sums. Development workflows never create tags or releases; the flasher does not read Actions artifacts.
+Every branch push, pull request and manual dispatch builds an unsigned `.ffw` and `.btf` into a 30-day Actions artifact. The artifact includes the commit ID, both version numbers and SHA-256 sums. Development workflows never create tags or releases. The Pages workflow packages only the explicitly pinned test artifact from `release/webflash-testbuild.json`; the web flasher selects it by default and labels it clearly as unsigned. Update that pin to offer a later test build.
 
 ## Stable release
 
@@ -21,7 +21,7 @@ An unsuccessful build never creates or updates a public release. The workflow ma
 
 ## Web flasher behavior
 
-The Pages workflow reads GitHub's `/releases/latest`, accepts only a non-draft, non-prerelease `monkey-vMAJOR.MINOR.PATCH` release, verifies its metadata and FFW against GitHub's SHA-256 digests, and packages both with the site. The browser then downloads the same-origin FFW and checks its digest and internal FFW hashes before flashing. This avoids browser CORS failures on GitHub's release download CDN. It never uses a branch head, prerelease or Actions artifact. Publishing a stable release automatically dispatches a Pages refresh; the page source does not need editing.
+The Pages workflow packages the two newest non-draft, non-prerelease `monkey-vMAJOR.MINOR.PATCH` releases, verifying metadata and FFW against GitHub's SHA-256 digests. It also packages the specifically pinned, unsigned diagnostic test artifact after checking its commit, metadata and SHA-256. The test build appears first by default; both stable releases remain selectable below it. The browser downloads same-origin firmware and verifies its digest and internal FFW hashes before flashing. If the pinned artifact expires, the page still deploys with stable releases only. Publishing a stable release automatically dispatches a Pages refresh.
 
 The page builds the Ferrite update core from the exact commit in `release/ferrite-console-core-rev.txt`, together with the Ferrite crate sources at the Pages workflow's commit. The workflow uploads the generated WebAssembly files with the site. That core performs the FFW checks and generates the known bootloader frames and SPI write plan. The update writes only the MCU application plus manifest-approved Ferrite SPI regions; the bootloader, calibration sector, update area and user radio settings are outside the write plan.
 

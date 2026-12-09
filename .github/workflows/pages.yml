@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -57,7 +58,7 @@ jobs:
           cp src/core-wasm/core.js src/core-wasm/core_bg.wasm "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/"
           cp LICENSE.md "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/Ferrite-Console-LICENSE.md"
           printf '%s\n' "$revision" > "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/SOURCE-COMMIT.txt"
-      - name: Package the latest verified stable firmware for same-origin download
+      - name: Package two verified stable releases and the pinned test build for same-origin download
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/prepare_pages_release.py

@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Package the two newest stable FFW releases for same-origin use by GitHub Pages."""
+"""Package the latest two stable FFW releases and the pinned test build for GitHub Pages."""
 
 import hashlib
+import io
 import json
 import os
 import re
+import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "releases"
-API = "https://api.github.com/repos/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/releases?per_page=100"
+TEST_CONFIG = ROOT / "release" / "webflash-testbuild.json"
+OWNER_REPO = "DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro"
+RELEASES_API = f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page=100"
+ARTIFACT_API = f"https://api.github.com/repos/{OWNER_REPO}/actions/artifacts"
 TAG = re.compile(r"^monkey-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 FORMAT = "dxjungle-monkey-talkie-release-1"
 
@@ -33,63 +39,138 @@ def digest_matches(expected, data, label):
     return actual
 
 
-def package_release(release):
-    match = TAG.fullmatch(release.get("tag_name", ""))
-    if release.get("draft") is not False or release.get("prerelease") is not False or not match:
-        raise SystemExit(f"{release.get('tag_name', 'Unknown release')} is not a published stable Monkey Talkie release.")
+def stable_release(release):
+    return (
+        release.get("draft") is False
+        and release.get("prerelease") is False
+        and TAG.fullmatch(release.get("tag_name", "")) is not None
+    )
 
+
+def package_stable(release):
+    match = TAG.fullmatch(release["tag_name"])
     assets = release.get("assets", [])
     metadata_asset = next((asset for asset in assets if asset.get("name") == "release-metadata.json"), None)
     firmware_asset = next((asset for asset in assets if asset.get("name", "").startswith("MonkeyTalkie950Pro-v") and asset.get("name", "").endswith(".ffw")), None)
     if not metadata_asset or not firmware_asset:
-        raise SystemExit(f"{release['tag_name']} is missing its metadata or FFW asset.")
+        raise SystemExit(f"Stable release {release['tag_name']} is missing its metadata or FFW asset.")
 
     metadata_bytes = get_bytes(metadata_asset["browser_download_url"])
     digest_matches(metadata_asset.get("digest"), metadata_bytes, "Release metadata")
     metadata = json.loads(metadata_bytes)
     expected_version = ".".join(match.groups())
     if metadata.get("format") != FORMAT or metadata.get("monkey_talkie_version") != expected_version:
-        raise SystemExit(f"{release['tag_name']} metadata format or Monkey Talkie version does not match its tag.")
+        raise SystemExit(f"Release metadata for {release['tag_name']} does not match its tag.")
     if metadata.get("firmware", {}).get("file") != firmware_asset["name"]:
-        raise SystemExit(f"{release['tag_name']} firmware filename does not match its metadata.")
+        raise SystemExit(f"Release firmware filename for {release['tag_name']} does not match its metadata.")
 
     firmware_bytes = get_bytes(firmware_asset["browser_download_url"])
     firmware_digest = digest_matches(firmware_asset.get("digest"), firmware_bytes, "Firmware")
     if firmware_digest != metadata["firmware"].get("sha256", "").lower():
-        raise SystemExit(f"{release['tag_name']} firmware SHA-256 does not match its release metadata.")
+        raise SystemExit(f"Firmware SHA-256 for {release['tag_name']} does not match its metadata.")
 
-    metadata_name = f"release-metadata-{expected_version}.json"
-    (OUT / firmware_asset["name"]).write_bytes(firmware_bytes)
-    (OUT / metadata_name).write_bytes(metadata_bytes)
+    folder = OUT / release["tag_name"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / firmware_asset["name"]).write_bytes(firmware_bytes)
+    (folder / "release-metadata.json").write_bytes(metadata_bytes)
+    stable = {
+        "name": release.get("name"),
+        "tag_name": release["tag_name"],
+        "draft": False,
+        "prerelease": False,
+        "published_at": release.get("published_at"),
+        "body": release.get("body", ""),
+        "assets": [{"name": metadata_asset["name"]}, {"name": firmware_asset["name"]}],
+    }
     return {
-        "release": {
-            "name": release.get("name"), "tag_name": release["tag_name"],
-            "draft": False, "prerelease": False,
-            "published_at": release.get("published_at"), "body": release.get("body", ""),
-            "assets": [{"name": metadata_asset["name"]}, {"name": firmware_asset["name"]}],
+        "release": stable,
+        "metadata_url": f"./releases/{release['tag_name']}/release-metadata.json",
+        "firmware": {
+            "name": firmware_asset["name"],
+            "digest": firmware_asset["digest"],
+            "url": f"./releases/{release['tag_name']}/{firmware_asset['name']}",
         },
-        "metadata_url": f"./releases/{metadata_name}",
         "metadata_sha256": metadata_asset["digest"],
-        "firmware": {"name": firmware_asset["name"], "digest": firmware_asset["digest"], "url": f"./releases/{firmware_asset['name']}"},
+    }
+
+
+def package_test_build():
+    if not TEST_CONFIG.exists():
+        return None
+    config = json.loads(TEST_CONFIG.read_text(encoding="utf-8"))
+    artifact_id = config.get("artifact_id")
+    if not isinstance(artifact_id, int):
+        raise SystemExit("The pinned test build has no Actions artifact ID.")
+    url = f"{ARTIFACT_API}/{artifact_id}/zip"
+    try:
+        archive = get_bytes(url)
+    except urllib.error.HTTPError as error:
+        if error.code in (404, 410):
+            print(f"Test build artifact {artifact_id} has expired; publishing stable releases only.")
+            return None
+        raise
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            firmware_name = config["firmware"]["file"]
+            firmware_bytes = bundle.read(firmware_name)
+            metadata_bytes = bundle.read("development-metadata.json")
+    except (KeyError, zipfile.BadZipFile) as error:
+        raise SystemExit(f"The pinned test build artifact is incomplete: {error}")
+
+    metadata = json.loads(metadata_bytes)
+    if metadata.get("format") != FORMAT:
+        raise SystemExit("The test build metadata has an unknown format.")
+    if metadata.get("commit") != config.get("commit"):
+        raise SystemExit("The test build artifact commit does not match the pinned commit.")
+    if metadata.get("firmware", {}).get("file") != firmware_name:
+        raise SystemExit("The test build firmware filename does not match its metadata.")
+    firmware_digest = digest_matches(metadata.get("firmware", {}).get("sha256"), firmware_bytes, "Test build firmware")
+    if firmware_digest != config.get("firmware", {}).get("sha256", "").lower():
+        raise SystemExit("The test build artifact does not match its pinned SHA-256.")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / firmware_name).write_bytes(firmware_bytes)
+    return {
+        "kind": "test",
+        "tag_name": f"test-{metadata['commit'][:8]}",
+        "name": f"Monkey Talkie v{metadata['monkey_talkie_version']} · Ferrite v{metadata['ferrite_base_version']}",
+        "published_at": metadata.get("release_date_utc"),
+        "body": "Unsigned P2000 FLEX diagnostic test build. This is a test version, not a stable release.",
+        "metadata": metadata,
+        "firmware": {
+            "name": firmware_name,
+            "digest": f"sha256:{firmware_digest}",
+            "url": f"./releases/{firmware_name}",
+        },
     }
 
 
 def main():
-    releases = json.loads(get_bytes(API))
-    stable = []
-    for release in releases:
-        match = TAG.fullmatch(release.get("tag_name", ""))
-        if release.get("draft") is False and release.get("prerelease") is False and match:
-            stable.append((tuple(map(int, match.groups())), release))
-    stable.sort(key=lambda item: item[0], reverse=True)
-    selected = [release for _, release in stable[:2]]
-    if not selected:
-        raise SystemExit("No published stable Monkey Talkie releases were found.")
+    releases = json.loads(get_bytes(RELEASES_API))
+    candidates = [release for release in releases if stable_release(release)]
+    candidates.sort(key=lambda release: tuple(map(int, TAG.fullmatch(release["tag_name"]).groups())), reverse=True)
+    if not candidates:
+        raise SystemExit("No published stable Monkey Talkie release was found.")
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    packaged = [package_release(release) for release in selected]
-    (OUT / "latest.json").write_text(json.dumps({"releases": packaged}, indent=2) + "\n", encoding="utf-8")
-    print("Packaged " + ", ".join(item["release"]["tag_name"] for item in packaged) + " for Pages.")
+    stable_rows = [package_stable(release) for release in candidates[:2]]
+    latest = stable_rows[0]
+    catalog = {
+        "release": latest["release"],
+        "metadata_url": latest["metadata_url"],
+        "firmware": latest["firmware"],
+        "metadata_sha256": latest["metadata_sha256"],
+        "releases": stable_rows,
+    }
+    (OUT / "latest.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+
+    test = package_test_build()
+    if test:
+        (OUT / "test-build.json").write_text(json.dumps(test, indent=2) + "\n", encoding="utf-8")
+        print(f"Packaged test build {test['tag_name']} for Pages.")
+    else:
+        (OUT / "test-build.json").unlink(missing_ok=True)
+    print(f"Packaged {len(stable_rows)} stable Monkey Talkie releases for Pages.")
 
 
 if __name__ == "__main__":
