@@ -9,6 +9,7 @@ pub use uflex::Stats;
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 static SYNCS: AtomicU32 = AtomicU32::new(0);
+static UNSUPPORTED_MODES: AtomicU32 = AtomicU32::new(0);
 static LOST_SYNCS: AtomicU32 = AtomicU32::new(0);
 static CODEWORDS: AtomicU32 = AtomicU32::new(0);
 static CORRECTED: AtomicU32 = AtomicU32::new(0);
@@ -42,7 +43,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn clear() {
-    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS] {
+    for counter in [&FRAMES, &SYNCS, &UNSUPPORTED_MODES, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS] {
         counter.store(0, Ordering::Relaxed);
     }
 }
@@ -55,6 +56,7 @@ pub fn note_page_queue_drop() {
 pub fn publish(s: &Stats) {
     FRAMES.store(s.frames, Ordering::Relaxed);
     SYNCS.store(s.syncs, Ordering::Relaxed);
+    UNSUPPORTED_MODES.store(s.unsupported_modes, Ordering::Relaxed);
     LOST_SYNCS.store(s.lost_syncs, Ordering::Relaxed);
     CODEWORDS.store(s.codewords, Ordering::Relaxed);
     CORRECTED.store(s.corrected, Ordering::Relaxed);
@@ -84,6 +86,7 @@ pub fn snapshot() -> Stats {
     Stats {
         frames: FRAMES.load(Ordering::Relaxed),
         syncs: SYNCS.load(Ordering::Relaxed),
+        unsupported_modes: UNSUPPORTED_MODES.load(Ordering::Relaxed),
         lost_syncs: LOST_SYNCS.load(Ordering::Relaxed),
         codewords: CODEWORDS.load(Ordering::Relaxed),
         corrected: CORRECTED.load(Ordering::Relaxed),
