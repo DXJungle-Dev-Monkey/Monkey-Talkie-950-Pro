@@ -350,8 +350,9 @@ pub const MENU0: [(&[u8], Dest); 58] = [
     (&[4, 1], Dest::EventLog),
     (&[4, 2], Dest::Sub(4, 2)),
     (&[4, 2, 1], Dest::Pages), // DEC-22
-    (&[4, 5], Dest::Sub(4, 5)),
-    (&[4, 5, 2], Dest::LocationCodes),
+    (&[4, 5], Dest::Sub(4, 5)), // P2000 FLEX
+    (&[4, 6], Dest::Sub(4, 6)),
+    (&[4, 6, 2], Dest::LocationCodes),
     (&[5, 9, 9], Dest::AutoReply),
     (&[5, 1], Dest::AprsHeard),
     (&[5, 2], Dest::AprsMessages),
