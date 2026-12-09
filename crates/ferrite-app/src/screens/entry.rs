@@ -53,6 +53,8 @@ pub enum FreqSet {
     Aprs,
     /// 0 4 2 2, the pager frequency (136-520 MHz).
     Pager,
+    /// 0 4 6 2, the P2000 FLEX frequency (136-520 MHz).
+    P2000,
     /// A range preset's start or end (0 1 4, A11; 18-1300 MHz).
     RangeStart(u8),
     RangeEnd(u8),
@@ -71,6 +73,12 @@ impl FreqSet {
                     app.set.pocsag_freq = f;
                 }
                 app.pager_retune(); // DEC-20
+                Ok(())
+            }
+            FreqSet::P2000 if !(mhz(136)..=mhz(520)).contains(&f) => Err("Out of range: pagers take 136-520 MHz"),
+            FreqSet::P2000 => {
+                app.set.p2000_freq = f;
+                app.pager_retune();
                 Ok(())
             }
             _ => Err("Not a setting: a range edge is in the store"),
@@ -111,6 +119,7 @@ impl FreqSet {
         match self {
             FreqSet::Aprs => b"APRS frequency, MHz",
             FreqSet::Pager => b"Pager frequency, MHz",
+            FreqSet::P2000 => b"P2000 frequency, MHz",
             FreqSet::RangeStart(_) => b"Range start, MHz",
             FreqSet::RangeEnd(_) => b"Range end, MHz",
         }
@@ -121,6 +130,7 @@ impl FreqSet {
         match self {
             FreqSet::Aprs => "64-300 MHz, 5k",
             FreqSet::Pager => "136-520 MHz",
+            FreqSet::P2000 => "136-520 MHz",
             FreqSet::RangeStart(_) | FreqSet::RangeEnd(_) => "18-1300 MHz",
         }
     }
@@ -130,6 +140,7 @@ impl FreqSet {
         match self {
             FreqSet::Aprs => Some(app.aprs_freq()),
             FreqSet::Pager => Some(if app.set.p2000_mode { app.set.p2000_freq } else { app.set.pocsag_freq }),
+            FreqSet::P2000 => Some(app.set.p2000_freq),
             FreqSet::RangeStart(i) => store.data().preset(i).map(|p| p.start),
             FreqSet::RangeEnd(i) => store.data().preset(i).map(|p| p.end),
         }
@@ -138,7 +149,7 @@ impl FreqSet {
     /// Sets it to `f`, or says why not as "head: body" (nothing changes then).
     pub fn set(self, app: &mut App, store: &impl ChannelStore, f: Freq10) -> Result<(), &'static str> {
         match self {
-            FreqSet::Aprs | FreqSet::Pager => self.set_setting(app, f),
+            FreqSet::Aprs | FreqSet::Pager | FreqSet::P2000 => self.set_setting(app, f),
             FreqSet::RangeStart(i) | FreqSet::RangeEnd(i) => {
                 let data = store.data();
                 let Some(p) = data.preset(i) else { return Err("No preset: deleted meanwhile") };
