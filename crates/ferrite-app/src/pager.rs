@@ -265,6 +265,7 @@ mod tests {
         t.app.set.p2000_mode = true;
         let p2000 = t.app.pager_hit(&page(314_159, b"TEST P2000 EVENT"), &live, &crate::sample::Sample::new()).expect("P2000 logged");
         assert_eq!(p2000.src, crate::data::Src::P2000, "FLEX pages get the P2000 event source");
+        assert_eq!(p2000.src.name(), "P2000", "Console and log use the source name, not enum value 8");
         assert!(p2000.src.is_pager(), "P2000 remains included in pager counters and read actions");
     }
 
