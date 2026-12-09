@@ -12,6 +12,8 @@ pub const TEXT_MAX: usize = 240;
 const MODE: u16 = 0x870C;
 const MARKER: u32 = 0xA6C6_AAAA;
 const WORDS: usize = 88;
+static CONFIDENCE_BY_MARGIN: [u8; 17] = [0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3];
+
 const DATA_BITS: usize = WORDS * 32;
 const FIW_SYMBOLS: usize = 48;
 const SYNC2_SYMBOLS: usize = 40;
@@ -464,7 +466,7 @@ impl Receiver {
             self.phase -= 2_400_000;
             let symbol = self.samples != 0 && self.ones * 2 >= self.samples;
             let margin = self.ones.abs_diff(self.samples - self.ones);
-            let confidence = (margin >> 2) as u8;
+            let confidence = CONFIDENCE_BY_MARGIN[margin.min(16) as usize];
             self.ones = 0;
             self.samples = 0;
             if self.crossed {
