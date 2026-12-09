@@ -58,7 +58,7 @@ De decoder ontvangt 1600 baud 2-FSK. Synchronisatie levert ook cycle- en framenu
 
 ### Nieuwe testbuilddiagnose
 
-flex detail vult flex stats aan met ongeldige/missende BIW's, BCH-beschadigde adres/vector-paren, niet-ondersteunde vectortypen, aantal alpha/numerieke vectors, beschadigde codewoorden in die tekstblokken en gemiste pagina's bij een volle UI-wachtrij. De decoder probeert per frame 88 codewoorden; vergelijk frames × 88 met het aantal geldige plus onherstelbare codewoorden uit flex stats.
+flex detail vult flex stats aan met ongeldige/missende BIW's, BCH-beschadigde adres/vector-paren, niet-ondersteunde en afgewezen berichtvectoren (lengte/positie), aantal alpha/numerieke vectors, beschadigde codewoorden in die tekstblokken en gemiste pagina's bij een volle UI-wachtrij. De decoder probeert per frame 88 codewoorden; vergelijk frames × 88 met het aantal geldige plus onherstelbare codewoorden uit flex stats.
 
 Een ? in een tekstpagina is een invulwaarde voor tekens uit een onherstelbaar codewoord. Een [ of ] is onderdeel van de FLEX-numerieke tekenset; herhaling wijst vaak op verkeerd gekozen vectorsoort, een beschadigde vector of inhoudelijke codewoordfouten. De interleaver gebruikt een vaste 8-way bitmapping. Als geldige BCH-codewoorden maar onzinnige vectoren/tekens verschijnen, rapporteer dan ook flex words en flex detail.
 
