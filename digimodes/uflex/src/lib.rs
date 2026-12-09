@@ -464,7 +464,7 @@ impl Receiver {
             self.phase -= 2_400_000;
             let symbol = self.samples != 0 && self.ones * 2 >= self.samples;
             let margin = self.ones.abs_diff(self.samples - self.ones);
-            let confidence = if margin <= 1 { 0 } else if margin <= 4 { 1 } else if margin <= 8 { 2 } else { 3 };
+            let confidence = (margin > 1) as u8 + (margin > 4) as u8 + (margin > 8) as u8;
             self.ones = 0;
             self.samples = 0;
             if self.crossed {
