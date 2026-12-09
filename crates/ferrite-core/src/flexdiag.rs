@@ -34,6 +34,7 @@ static NUMERIC_PAGES: AtomicU32 = AtomicU32::new(0);
 static ALPHA_BAD_WORDS: AtomicU32 = AtomicU32::new(0);
 static NUMERIC_BAD_WORDS: AtomicU32 = AtomicU32::new(0);
 static PAGE_QUEUE_DROPS: AtomicU32 = AtomicU32::new(0);
+static AUDIO_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 
 pub fn enabled() -> bool { ENABLED.load(Ordering::Relaxed) }
 
@@ -43,7 +44,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn clear() {
-    for counter in [&FRAMES, &SYNCS, &UNSUPPORTED_MODES, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS] {
+    for counter in [&FRAMES, &SYNCS, &UNSUPPORTED_MODES, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS, &AUDIO_OVERRUNS] {
         counter.store(0, Ordering::Relaxed);
     }
 }
@@ -51,6 +52,11 @@ pub fn clear() {
 /// Count a page lost between the DSP decoder and the UI task.
 pub fn note_page_queue_drop() {
     if enabled() { PAGE_QUEUE_DROPS.fetch_add(1, Ordering::Relaxed); }
+}
+
+/// Count a DMA capture half overwritten before the decoder task consumed it.
+pub fn note_audio_overruns(count: u32) {
+    if enabled() { AUDIO_OVERRUNS.fetch_add(count, Ordering::Relaxed); }
 }
 
 pub fn publish(s: &Stats) {
@@ -111,5 +117,6 @@ pub fn snapshot() -> Stats {
         alpha_bad_words: ALPHA_BAD_WORDS.load(Ordering::Relaxed),
         numeric_bad_words: NUMERIC_BAD_WORDS.load(Ordering::Relaxed),
         page_queue_drops: PAGE_QUEUE_DROPS.load(Ordering::Relaxed),
+        audio_overruns: AUDIO_OVERRUNS.load(Ordering::Relaxed),
     }
 }
