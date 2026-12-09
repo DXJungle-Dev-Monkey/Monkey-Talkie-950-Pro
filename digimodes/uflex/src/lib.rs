@@ -24,6 +24,8 @@ const FRAGMENT_TIMEOUT: u32 = 128;
 pub struct Stats {
     pub frames: u32,
     pub syncs: u32,
+    /// Valid FLEX syncs for modes other than 1600/2-FSK, which this receiver cannot yet demodulate.
+    pub unsupported_modes: u32,
     pub lost_syncs: u32,
     pub codewords: u32,
     pub corrected: u32,
@@ -79,8 +81,8 @@ struct Frame {
     inverted: bool,
     fiw: u32,
     words: [u32; WORDS],
-    // One low-confidence flag per received bit, packed eight per byte.
-    confidence: [u8; WORDS * 4],
+    // Two-bit confidence per received bit, packed four per byte (0 weakest, 3 strongest).
+    confidence: [u8; WORDS * 8],
     decoded: [u32; WORDS],
     good: [bool; WORDS],
     data_bit: usize,
@@ -221,7 +223,7 @@ impl Reassembler {
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0; WORDS * 4], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
     }
 
     fn begin(&mut self, inverted: bool) {
@@ -263,7 +265,7 @@ impl Frame {
                     self.count = 0;
                     self.data_bit = 0;
                     self.words.fill(0);
-                    self.confidence.fill(0);
+                    self.confidence.fill(0xFF);
                 }
             }
             State::Data => {
@@ -271,9 +273,9 @@ impl Frame {
                 let wi = ((c >> 5) & !7) | (c & 7);
                 let bi = (c >> 3) & 31;
                 if high { self.words[wi] |= 1 << bi; }
-                if confidence <= 1 {
-                    self.confidence[wi * 4 + (bi >> 3)] |= 1 << (bi & 7);
-                }
+                let ci = wi * 8 + (bi >> 2);
+                let cs = (bi & 3) * 2;
+                self.confidence[ci] = (self.confidence[ci] & !(3 << cs)) | ((confidence & 3) << cs);
                 self.data_bit += 1;
                 if self.data_bit == DATA_BITS {
                     if debug { stats.frames = stats.frames.saturating_add(1); }
@@ -406,7 +408,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0 }, debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, unsupported_modes: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0 }, debug: false }
     }
 
     pub fn set_debug(&mut self, on: bool) {
@@ -472,11 +474,15 @@ impl Receiver {
 
             if matches!(self.frame.state, State::Hunt) {
                 self.sync = (self.sync << 1) | ((!symbol) as u64);
-                if let Some(inv) = sync_match(self.sync) {
-                    self.frame.begin(inv);
+                if let Some((inv, mode)) = sync_mode(self.sync) {
                     self.sync = 0;
                     self.no_crossing_symbols = 0;
-                    if self.debug { self.stats.syncs = self.stats.syncs.saturating_add(1); }
+                    if mode == MODE {
+                        self.frame.begin(inv);
+                        if self.debug { self.stats.syncs = self.stats.syncs.saturating_add(1); }
+                    } else if self.debug {
+                        self.stats.unsupported_modes = self.stats.unsupported_modes.saturating_add(1);
+                    }
                 }
             } else if self.no_crossing_symbols > 100 && !matches!(self.frame.state, State::Data) {
                 self.frame.state = State::Hunt;
@@ -505,16 +511,25 @@ impl Receiver {
     }
 }
 
-fn sync_match(reg: u64) -> Option<bool> {
+fn sync_mode(reg: u64) -> Option<(bool, u16)> {
     for (r, inv) in [(reg, false), (!reg, true)] {
         let marker = (r >> 16) as u32;
         let hi = (r >> 48) as u16;
         let lo = !(r as u16);
-        if (marker ^ MARKER).count_ones() <= 3 && (hi ^ lo).count_ones() <= 3 && (hi ^ MODE).count_ones() <= 3 {
-            return Some(inv);
+        if (marker ^ MARKER).count_ones() <= 3 && (hi ^ lo).count_ones() <= 3 {
+            // These are the standard FLEX/ReFLEX sync-mode words. The data
+            // slicer below currently implements only 1600 baud, 2-level FSK.
+            const MODES: [u16; 5] = [0x870C, 0x7B18, 0xB068, 0xDEA0, 0x4C7C];
+            if let Some(&mode) = MODES.iter().find(|&&mode| (hi ^ mode).count_ones() <= 3) {
+                return Some((inv, mode));
+            }
         }
     }
     None
+}
+
+fn sync_match(reg: u64) -> Option<bool> {
+    sync_mode(reg).filter(|(_, mode)| *mode == MODE).map(|(inv, _)| inv)
 }
 
 fn decode_word(raw: u32) -> Option<(u32, u8)> {
@@ -530,20 +545,28 @@ fn encode_word(info: u32) -> u32 {
 /// It toggles only the four least reliable received bits, singly and in pairs.
 /// A candidate must be a valid BCH word and the unique minimum weighted match;
 /// ambiguous words remain erasures instead of becoming guessed text.
-fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 4], word: usize) -> Option<(u32, u8)> {
+fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) -> Option<(u32, u8)> {
     let base = decode_word(raw);
-    let is_weak = |bit: usize| -> bool {
-        confidence[word * 4 + (bit >> 3)] & (1 << (bit & 7)) != 0
+    let quality = |bit: usize| -> u8 {
+        (confidence[word * 8 + (bit >> 2)] >> ((bit & 3) * 2)) & 3
     };
     let mut weakest = [0usize; 4];
     let mut weak_count = 0usize;
     for bit in 0..32 {
-        if is_weak(bit) && weak_count < weakest.len() {
-            weakest[weak_count] = bit;
+        let q = quality(bit);
+        let mut at = weak_count.min(weakest.len() - 1);
+        while at > 0 && quality(weakest[at - 1]) > q {
+            if at < weakest.len() { weakest[at] = weakest[at - 1]; }
+            at -= 1;
+        }
+        if weak_count < weakest.len() {
+            weakest[at] = bit;
             weak_count += 1;
+        } else if quality(weakest[weakest.len() - 1]) > q {
+            weakest[at] = bit;
         }
     }
-    if weak_count == 0 { return base; }
+    if quality(weakest[0]) == 3 { return base; }
 
     let mut best: Option<(u32, u8)> = None;
     let mut best_cost = u8::MAX;
@@ -553,7 +576,7 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 4], word: usize) ->
         let valid = upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits();
         let mut cost = 0u8;
         for bit in 0..32 {
-            if (raw ^ valid) & (1 << bit) != 0 && !is_weak(bit) { cost += 1; }
+            if (raw ^ valid) & (1 << bit) != 0 { cost += quality(bit) + 1; }
         }
         match best {
             None => { best = Some((info, 3)); best_cost = cost; ambiguous = false; }
@@ -873,6 +896,16 @@ mod tests {
     }
 
     #[test]
+    fn other_standard_modes_are_detected_but_not_misdecoded_as_1600_2fsk() {
+        const MODES: [u16; 4] = [0x7B18, 0xB068, 0xDEA0, 0x4C7C];
+        for mode in MODES {
+            let reg = ((mode as u64) << 48) | ((MARKER as u64) << 16) | (!mode as u16 as u64);
+            assert_eq!(sync_mode(reg), Some((false, mode)));
+            assert_eq!(sync_match(reg), None, "unsupported mode {mode:04X} must not enter the 1600/2-FSK parser");
+        }
+    }
+
+    #[test]
     fn flex_bch_round_trip_uses_pocsag_primitive() {
         for info in [0x1u32, 0x20_000, 0x1F_FFFF, 0xA5_551] {
             let pocsag_data = info.reverse_bits() >> 11;
@@ -922,10 +955,12 @@ mod tests {
         for bad_bits in [&[1usize, 7, 18][..], &[2usize, 10, 11, 30][..]] {
             let info = 0x15A_2B3u32;
             let mut raw = codeword(info);
-            let mut confidence = [0; WORDS * 4]; // high confidence by default
+            let mut confidence = [0xFF; WORDS * 8]; // high confidence by default
             for &bit in bad_bits {
                 raw ^= 1 << bit;
-                confidence[bit >> 3] |= 1 << (bit & 7); // mark errors as least reliable
+                let i = bit >> 2;
+                let shift = (bit & 3) * 2;
+                confidence[i] &= !(3 << shift); // mark errors as least reliable
             }
             assert_eq!(decode_word_confident(raw, &confidence, 0).map(|v| v.0), Some(info));
         }
