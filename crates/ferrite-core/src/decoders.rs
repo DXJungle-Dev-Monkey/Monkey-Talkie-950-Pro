@@ -5,6 +5,7 @@
 
 use udsc::Receiver as Dsc;
 use uflex::Receiver as Flex;
+use core::mem::MaybeUninit;
 use uafsk::Demodulator as Afsk;
 
 /// Audio rate the DSP task feeds the decoders.
@@ -21,7 +22,7 @@ pub enum Decoder {
     /// Marine DSC, channel 70.
     Dsc(Dsc),
     /// P2000 FLEX 1600/2 receive-only pager decoder.
-    Flex(Flex),
+    Flex(MaybeUninit<Flex>),
     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
     Sstv(usstv::Decoder),
     /// ACARS (ACARS-11), while the ACARS screen is open and the radio tuned for it.
@@ -79,7 +80,9 @@ impl Decoder {
     }
 
     pub fn flex() -> Self {
-        Decoder::Flex(Flex::new())
+        let mut d = Decoder::Off;
+        set_flex(&mut d);
+        d
     }
 
     pub fn sstv() -> Self {
@@ -137,7 +140,10 @@ impl Decoder {
 
     /// FLEX pages bypass the general Found event enum so its larger decoder callbacks do not inflate the audio stack.
     pub fn push_pager(&mut self, block: &[i16], mut found: impl FnMut(Page)) {
-        if let Decoder::Flex(d) = self { push_flex(d, block, &mut found); }
+        if let Decoder::Flex(d) = self {
+            // set_flex initializes this payload in place before the decoder is selected.
+            push_flex(unsafe { d.assume_init_mut() }, block, &mut found);
+        }
     }
 
     /// One block of audio. Each decoder in a frame of its own (ferrite#73): inline, the AFSK path that runs on
@@ -178,7 +184,10 @@ fn set_dsc(d: &mut Decoder) {
 
 #[inline(never)]
 fn set_flex(d: &mut Decoder) {
-    *d = Decoder::flex();
+    *d = Decoder::Flex(MaybeUninit::uninit());
+    if let Decoder::Flex(storage) = d {
+        Flex::init_in(storage);
+    }
 }
 
 #[inline(never)]
