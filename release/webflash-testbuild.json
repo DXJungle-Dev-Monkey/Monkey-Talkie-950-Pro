@@ -1,9 +1,9 @@
 {
-  "artifact_id": 16272900512,
-  "run_id": 48280134249,
-  "commit": "f8a7cac70056f7e552b00ec9e7825e50d6f496d9",
+  "artifact_id": 16292342058,
+  "run_id": 48317708804,
+  "commit": "b10ecaf7731677a2bd89215993693e64fd999ac9",
   "firmware": {
-    "file": "MonkeyTalkie950Pro-dev-f8a7cac-Ferrite-v0.9.11.ffw",
-    "sha256": "1e323cb2da3797c25aa652ec4ea8b9f9f59ed14bc65533686dad7cc478f85fa7"
+    "file": "MonkeyTalkie950Pro-dev-b10ecaf-Ferrite-v0.9.11.ffw",
+    "sha256": "9c35493579b257201a5e4efdea6e0b74517e1f8f919e65f5828c78b6ef07a226"
   }
 }
