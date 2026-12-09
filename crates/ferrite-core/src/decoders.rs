@@ -223,7 +223,7 @@ fn push_flex<F: FnMut(Page)>(d: &mut Flex, block: &[i16], found: &mut F) {
         d.push_sample(sample);
         drain_flex(d, found);
     }
-    if debug { crate::flexdiag::publish(d.stats()); }
+    if debug { crate::flexdiag::publish(d.stats_ref()); }
 }
 
 #[inline(never)]
