@@ -48,6 +48,8 @@ pub struct Stats {
     pub bad_pairs: u32,
     /// Valid vectors whose type is not implemented.
     pub unsupported_vectors: u32,
+    /// Supported vectors rejected by their message range/length parser.
+    pub invalid_page_vectors: u32,
     pub alpha_pages: u32,
     pub numeric_pages: u32,
     /// Uncorrectable payload codewords contributing placeholder characters.
@@ -374,6 +376,7 @@ impl Frame {
                 5 => alpha_page(capcode, vector, &self.decoded, &self.good),
                 _ => None,
             };
+            if message.is_none() && debug && matches!(kind, 2 | 3 | 4 | 5 | 7) { stats.invalid_page_vectors = stats.invalid_page_vectors.saturating_add(1); }
             if message.is_some() && debug { stats.messages = stats.messages.saturating_add(1); }
             if message.is_some() { return message; }
         }
@@ -403,7 +406,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0 }, debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0 }, debug: false }
     }
 
     pub fn set_debug(&mut self, on: bool) {
