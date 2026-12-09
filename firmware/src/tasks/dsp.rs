@@ -479,6 +479,7 @@ pub async fn task() {
     let mut sq_at: Option<embassy_time::Instant> = None;
     let mut heard = false; // APRS-56.4: the demodulator's carrier detect at the last block
     let mut since_cap: Option<u32> = None; // APRS-56.4: decoder samples since the capture began, until data is heard
+    let mut adc_late_seen = audio::ADC_LATE.load(Relaxed);
     loop {
         // TERM-33's signal only in a `tx` bench build: the others never wait on it, nor carry its generators.
         #[cfg(all(feature = "tx", feature = "bench"))]
@@ -556,6 +557,12 @@ pub async fn task() {
             }
             Either4::First(DspCmd::Beep { .. }) => {} // beeps are the BK4829's (SND-11)
             Either4::Second(half) => {
+                let adc_late = audio::ADC_LATE.load(Relaxed);
+                let audio_overruns = adc_late.wrapping_sub(adc_late_seen);
+                adc_late_seen = adc_late;
+                if slot.is_pager() && audio_overruns != 0 {
+                    ferrite_core::flexdiag::note_audio_overruns(audio_overruns);
+                }
                 // APRS-56.4: the half's wake and work times, bench builds only (decision 363)
                 #[cfg(feature = "bench")]
                 let (t0, mhz) = (crate::hal::time::cycles(), crate::hal::clock::mhz().max(1));
