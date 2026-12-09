@@ -362,7 +362,7 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 #[inline(never)]
 fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
     if slot.is_pager() {
-        slot.push_pager(x, |p| { let _ = PAGES.try_send(p); });
+        slot.push_pager(x, |p| { if PAGES.try_send(p).is_err() { ferrite_core::flexdiag::note_page_queue_drop(); } });
     } else {
     slot.push(x, |f| match f {
         Found::Frame(b) => frame_found(b),
