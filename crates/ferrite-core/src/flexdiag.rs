@@ -24,6 +24,14 @@ static LAST_BAD_CODEWORD: AtomicU32 = AtomicU32::new(0);
 static ADDRESSES: AtomicU32 = AtomicU32::new(0);
 static VECTORS: AtomicU32 = AtomicU32::new(0);
 static MESSAGES: AtomicU32 = AtomicU32::new(0);
+static INVALID_BIW: AtomicU32 = AtomicU32::new(0);
+static BAD_PAIRS: AtomicU32 = AtomicU32::new(0);
+static UNSUPPORTED_VECTORS: AtomicU32 = AtomicU32::new(0);
+static ALPHA_PAGES: AtomicU32 = AtomicU32::new(0);
+static NUMERIC_PAGES: AtomicU32 = AtomicU32::new(0);
+static ALPHA_BAD_WORDS: AtomicU32 = AtomicU32::new(0);
+static NUMERIC_BAD_WORDS: AtomicU32 = AtomicU32::new(0);
+static PAGE_QUEUE_DROPS: AtomicU32 = AtomicU32::new(0);
 
 pub fn enabled() -> bool { ENABLED.load(Ordering::Relaxed) }
 
@@ -33,9 +41,14 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn clear() {
-    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES] {
+    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS] {
         counter.store(0, Ordering::Relaxed);
     }
+}
+
+/// Count a page lost between the DSP decoder and the UI task.
+pub fn note_page_queue_drop() {
+    if enabled() { PAGE_QUEUE_DROPS.fetch_add(1, Ordering::Relaxed); }
 }
 
 pub fn publish(s: Stats) {
@@ -56,6 +69,13 @@ pub fn publish(s: Stats) {
     ADDRESSES.store(s.addresses, Ordering::Relaxed);
     VECTORS.store(s.vectors, Ordering::Relaxed);
     MESSAGES.store(s.messages, Ordering::Relaxed);
+    INVALID_BIW.store(s.invalid_biw, Ordering::Relaxed);
+    BAD_PAIRS.store(s.bad_pairs, Ordering::Relaxed);
+    UNSUPPORTED_VECTORS.store(s.unsupported_vectors, Ordering::Relaxed);
+    ALPHA_PAGES.store(s.alpha_pages, Ordering::Relaxed);
+    NUMERIC_PAGES.store(s.numeric_pages, Ordering::Relaxed);
+    ALPHA_BAD_WORDS.store(s.alpha_bad_words, Ordering::Relaxed);
+    NUMERIC_BAD_WORDS.store(s.numeric_bad_words, Ordering::Relaxed);
 }
 
 pub fn snapshot() -> Stats {
@@ -77,5 +97,13 @@ pub fn snapshot() -> Stats {
         addresses: ADDRESSES.load(Ordering::Relaxed),
         vectors: VECTORS.load(Ordering::Relaxed),
         messages: MESSAGES.load(Ordering::Relaxed),
+        invalid_biw: INVALID_BIW.load(Ordering::Relaxed),
+        bad_pairs: BAD_PAIRS.load(Ordering::Relaxed),
+        unsupported_vectors: UNSUPPORTED_VECTORS.load(Ordering::Relaxed),
+        alpha_pages: ALPHA_PAGES.load(Ordering::Relaxed),
+        numeric_pages: NUMERIC_PAGES.load(Ordering::Relaxed),
+        alpha_bad_words: ALPHA_BAD_WORDS.load(Ordering::Relaxed),
+        numeric_bad_words: NUMERIC_BAD_WORDS.load(Ordering::Relaxed),
+        page_queue_drops: PAGE_QUEUE_DROPS.load(Ordering::Relaxed),
     }
 }
