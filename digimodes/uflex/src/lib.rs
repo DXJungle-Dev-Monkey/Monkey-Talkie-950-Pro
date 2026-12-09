@@ -42,6 +42,19 @@ pub struct Stats {
     pub addresses: u32,
     pub vectors: u32,
     pub messages: u32,
+    /// Frames with a missing or invalid block information word.
+    pub invalid_biw: u32,
+    /// Address/vector pairs discarded because either BCH word was bad.
+    pub bad_pairs: u32,
+    /// Valid vectors whose type is not implemented.
+    pub unsupported_vectors: u32,
+    pub alpha_pages: u32,
+    pub numeric_pages: u32,
+    /// Uncorrectable payload codewords contributing placeholder characters.
+    pub alpha_bad_words: u32,
+    pub numeric_bad_words: u32,
+    /// FLEX pages dropped when the DSP-to-UI page queue is full.
+    pub page_queue_drops: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -300,10 +313,16 @@ impl Frame {
                 stats.last_bad_codeword = self.words[i];
             }
         }
-        if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF { return; }
+        if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF {
+            if debug { stats.invalid_biw = stats.invalid_biw.saturating_add(1); }
+            return;
+        }
         let a = ((self.decoded[0] >> 8) & 3) as usize + 1;
         let v = ((self.decoded[0] >> 10) & 0x3F) as usize;
-        if v < a || v + (v - a) > WORDS { return; }
+        if v < a || v + (v - a) > WORDS {
+            if debug { stats.invalid_biw = stats.invalid_biw.saturating_add(1); }
+            return;
+        }
         self.page_address = a;
         self.page_vector = v;
         self.page_end = v;
@@ -318,15 +337,40 @@ impl Frame {
             self.page_address += 1;
             self.page_vector += 1;
             if debug { stats.addresses = stats.addresses.saturating_add(1); }
-            if !self.good[i] || !self.good[j] { continue; }
+            if !self.good[i] || !self.good[j] {
+                if debug { stats.bad_pairs = stats.bad_pairs.saturating_add(1); }
+                continue;
+            }
             if debug { stats.vectors = stats.vectors.saturating_add(1); }
             let address = self.decoded[i];
             if address == 0 || address == 0x1F_FFFF || address < 0x8001 { continue; }
             let capcode = address - 0x8000;
             let vector = self.decoded[j];
-            let message = match (vector >> 4) & 7 {
+            let kind = ((vector >> 4) & 7) as u8;
+            let start = ((vector >> 7) & 0x7F) as usize;
+            if debug {
+                match kind {
+                    2 => {},
+                    3 | 4 | 7 => {
+                        stats.numeric_pages = stats.numeric_pages.saturating_add(1);
+                        let count = (vector >> 14 & 7) as usize + 1;
+                        for wi in start..(start + count).min(WORDS) {
+                            if !self.good[wi] { stats.numeric_bad_words = stats.numeric_bad_words.saturating_add(1); }
+                        }
+                    }
+                    5 => {
+                        stats.alpha_pages = stats.alpha_pages.saturating_add(1);
+                        let count = ((vector >> 14) & 0x7F) as usize;
+                        for wi in start..(start + count).min(WORDS) {
+                            if !self.good[wi] { stats.alpha_bad_words = stats.alpha_bad_words.saturating_add(1); }
+                        }
+                    }
+                    _ => stats.unsupported_vectors = stats.unsupported_vectors.saturating_add(1),
+                }
+            }
+            let message = match kind {
                 2 => short_numeric(capcode, vector),
-                3 | 4 | 7 => numeric_page(capcode, vector, (vector >> 4 & 7) as u8, &self.decoded, &self.good),
+                3 | 4 | 7 => numeric_page(capcode, vector, kind, &self.decoded, &self.good),
                 5 => alpha_page(capcode, vector, &self.decoded, &self.good),
                 _ => None,
             };
@@ -359,7 +403,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0 }, debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0 }, debug: false }
     }
 
     pub fn set_debug(&mut self, on: bool) {
