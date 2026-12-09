@@ -492,12 +492,12 @@ fn groups_change_values() {
     assert_eq!(t.app.settings().theme, 1);
     t.tap(Key::Hash);
     assert_eq!(t.app.settings().theme, 0);
-    menu0(&mut t, &[4, 5]);
-    assert_eq!(t.app.screen(), Screen::Group(Group { g: 4, sub: 0, row: 4 }), "greyed: not opened");
+    menu0(&mut t, &[4, 6]);
+    assert_eq!(t.app.screen(), Screen::Group(Group { g: 4, sub: 0, row: 5 }), "greyed: not opened");
     assert_eq!(toast_head(&t), "Weather alerts");
     t.app.set.region = 2; // Canada
-    t.tap(Key::Digit(5));
-    assert_eq!(t.app.screen(), Screen::Group(Group { g: 4, sub: 5, row: 0 }));
+    t.tap(Key::Digit(6));
+    assert_eq!(t.app.screen(), Screen::Group(Group { g: 4, sub: 6, row: 0 }));
     // every group and list draws
     let mut fb = FrameBuffer::new();
     for (g, n) in crate::screens::groups::GROUP_ITEMS.iter().enumerate() {
