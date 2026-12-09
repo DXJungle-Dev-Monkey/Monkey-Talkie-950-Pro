@@ -820,10 +820,11 @@ impl App {
 
     /// 0 4 2 2: choose Off, POCSAG or receive-only P2000 FLEX.
     pub(crate) fn set_pager_mode(&mut self, mode: u8) {
-        let old_mute = self.radio_mute();
         let mode = mode.min(2);
         let on = mode != 0;
         let flex = mode == 2;
+        let c = 1 << APRS_SLOT;
+        let user_muted_c = self.mute & c != 0;
         let changed = self.set.p2000_mode != flex;
         self.set.p2000_mode = flex;
         if self.set.pocsag_on != on {
@@ -831,7 +832,11 @@ impl App {
         } else if changed && on {
             self.pager_retune();
         }
-        if self.radio_mute() != old_mute {
+        // Restoring the previous APRS route can clear its automatic mute bit. Keep a user's C mute.
+        if !on && user_muted_c {
+            self.mute |= c;
+        }
+        if self.radio_mute() != self.radio.mute_sent {
             self.send_mute();
         }
     }
