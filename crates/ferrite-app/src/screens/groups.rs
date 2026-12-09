@@ -105,8 +105,9 @@ const G4: [Entry; 6] = [
     Entry(concat!("Pager|Decoder|", txtc!("POCSAG or P2000 FLEX receive decoder."))),
     Entry(concat!("DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."))),
     Entry(concat!("Popups|On|", txtc!("A 3 s toast for each decode."))),
-    Entry(concat!("Weather alerts|On|", txtc!("SAME and your location codes."))),
+    // Keep P2000 within the first five visible rows on the radio's settings screen.
     Entry(concat!("P2000||", txtc!("Receive P2000 FLEX pages: decoder, frequency and capcode filter."))),
+    Entry(concat!("Weather alerts|On|", txtc!("SAME and your location codes."))),
 ];
 const G5: [Entry; 9] = [
     Entry(concat!("Heard||", txtc!("Stations heard, newest first."))),
@@ -198,13 +199,13 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 24] = [
         Entry(concat!("Speed|1200|", txtc!("POCSAG baud: 1200 or 2400; FLEX is fixed."))),
         Entry(concat!("Named only|Off|", txtc!("Only pages from capcodes with a name."))),
     ]),
-    ((4, 6), &[
+    ((4, 5), &[
         Entry(concat!("Decode|Off|", txtc!("Receive P2000 FLEX pages on slot C."))),
         Entry(concat!("Frequency|169.650|", txtc!("P2000 frequency in MHz; OK types it."))),
         Entry(concat!("Capcode filter|None|", txtc!("Keep only this capcode; OK types it, # clears it."))),
         Entry(concat!("Pages||", txtc!("Pages heard, newest first."))),
     ]),
-    ((4, 5), &[
+    ((4, 6), &[
         Entry(concat!("SAME|On|", txtc!("Decode weather alerts."))),
         Entry(concat!("Location codes|None|", txtc!("Up to 8 FIPS or CLC codes."))),
     ]),
@@ -397,7 +398,7 @@ pub(crate) fn items(g: u8, sub: u8) -> &'static [Entry] {
 /// Why an item can't be used here, if it can't (MENU-14).
 pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
     match p {
-        [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
+        [4, 6, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
         [5, 6, 1] if app.set.kiss_on() => app.kiss_holds_aprs(), // KISS-10 (0 5 3 stays open: it turns KISS off)
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
@@ -531,7 +532,7 @@ static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
     field!([4, 2, 6], pocsag_named: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-24.2
     field!([4, 3, 0], dtmf_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-6
     field!([4, 4, 0], popups: bool, Kind::Flip(&ON_OFF), Nothing),
-    field!([4, 5, 1], same: bool, Kind::Flip(&ON_OFF), Nothing),
+    field!([4, 6, 1], same: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([5, 3, 0], special),
     field!([5, 4, 0], special), // MENU-31: typed as a frequency
     field!([5, 5, 1], special), // APRS-30
@@ -779,7 +780,7 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             }
             s.fixed_on
         }
-        [4, 5, 2] => {
+        [4, 6, 2] => {
             let n = s.same_codes.iter().filter(|&&c| c != 0).count();
             if n == 0 {
                 b.set(b"None");
@@ -962,7 +963,7 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
         [8, 2] => return wired(app, dev, &[8, 2, 1], b),
         // MENU-12.1 (ferrite#135): these showed the table's text whatever the setting
         [3, 1] => return wired(app, dev, &[3, 1, 1], b),
-        [4, 5] => return wired(app, dev, &[4, 5, 1], b),
+        [4, 6] => return wired(app, dev, &[4, 6, 1], b),
         [7, 1] => return wired(app, dev, &[7, 1, 1], b), // DISP-18.2: the row shows the theme
         [7, 3] => return wired(app, dev, &[7, 3, 1], b),
         [7, 5] => return wired(app, dev, &[7, 5, 1], b),
@@ -1017,23 +1018,23 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             }
             cap != 0
         }
-        [4, 6] => {
+        [4, 5] => {
             b.set(if s.p2000_mode && s.pocsag_on { b"On" } else { b"Off" });
             s.p2000_mode && s.pocsag_on
         }
-        [4, 6, 1] => {
+        [4, 5, 1] => {
             b.set(if s.p2000_mode && s.pocsag_on { b"On" } else { b"Off" });
             s.p2000_mode && s.pocsag_on
         }
-        [4, 6, 2] => {
+        [4, 5, 2] => {
             b.set(crate::slot::mhz3(s.p2000_freq).as_bytes());
             s.p2000_freq != Settings::DEFAULT.p2000_freq
         }
-        [4, 6, 3] => {
+        [4, 5, 3] => {
             if s.p2000_cap == 0 { b.set(b"None"); } else { let _ = uwrite!(b, "{}", s.p2000_cap); }
             s.p2000_cap != 0
         }
-        [4, 6, 4] => {
+        [4, 5, 4] => {
             if app.pages_unread > 0 { let _ = uwrite!(b, "{} new", app.pages_unread); }
             false
         }
@@ -1178,15 +1179,15 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
             let mode = if !s.pocsag_on { 0 } else if s.p2000_mode { 2 } else { 1 };
             app.set_pager_mode(cycle(mode, d, PAGER_MODES.len()));
         }
-        [4, 6, 1] => {
+        [4, 5, 1] => {
             if s.p2000_mode && s.pocsag_on { app.set_pager_mode(0); } else { app.set_pager_mode(2); }
         }
-        [4, 6, 2] => {
+        [4, 5, 2] => {
             s.p2000_freq = (s.p2000_freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
             app.pager_retune();
         }
-        [4, 6, 3] => return false,
-        [4, 6, 4] => return false,
+        [4, 5, 3] => return false,
+        [4, 5, 4] => return false,
         [4, 2, 3] => {
             let freq = if s.p2000_mode { &mut s.p2000_freq } else { &mut s.pocsag_freq };
             *freq = (*freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
@@ -1278,9 +1279,9 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [5, 9, 5] => app.edit_aprs(0, |c, _| c.fx25 = crate::aprs::FX25_DEFAULT),
         [5, 9, 9] => app.edit_aprs(0, |c, _| c.reply &= !1), // APRS-57: off, the rest kept
         [4, 2, 2] => app.set_pager_mode(0),
-        [4, 6, 1] => { if s.p2000_mode { app.set_pager_mode(0); } },
-        [4, 6, 2] => { s.p2000_freq = d.p2000_freq; app.pager_retune(); },
-        [4, 6, 3] => s.p2000_cap = d.p2000_cap,
+        [4, 5, 1] => { if s.p2000_mode { app.set_pager_mode(0); } },
+        [4, 5, 2] => { s.p2000_freq = d.p2000_freq; app.pager_retune(); },
+        [4, 5, 3] => s.p2000_cap = d.p2000_cap,
         [4, 2, 3] => {
             if s.p2000_mode { s.p2000_freq = d.p2000_freq; } else { s.pocsag_freq = d.pocsag_freq; }
             app.pager_retune();
@@ -1610,13 +1611,13 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
             }
             app.open(Dest::Text(super::text::TextFor::Capcode));
         }
-        [4, 6, 2] => super::entry::open_setting(app, super::entry::FreqSet::P2000),
-        [4, 6, 3] => {
+        [4, 5, 2] => super::entry::open_setting(app, super::entry::FreqSet::P2000),
+        [4, 5, 3] => {
             app.text = Buf::new();
             if app.set.p2000_cap != 0 { let _ = uwrite!(app.text, "{}", app.set.p2000_cap); }
             app.open(Dest::Text(super::text::TextFor::P2000Capcode));
         }
-        [4, 6, 4] => {
+        [4, 5, 4] => {
             if let Some(d) = nav::menu0(&[4, 2, 1]) { app.open(d); restore_row(app); }
         }
         [6, 6] if ok => {
