@@ -17,7 +17,7 @@ TEST_CONFIG = ROOT / "release" / "webflash-testbuild.json"
 OWNER_REPO = "DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro"
 RELEASES_API = f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page=100"
 ARTIFACT_API = f"https://api.github.com/repos/{OWNER_REPO}/actions/artifacts"
-TAG = re.compile(r"^monkey-v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$")
+TAG = re.compile(r"^monkey-v(0|[1-9]\d*)\\.(0|[1-9]\d*)\\.(0|[1-9]\d*)$")
 FORMAT = "dxjungle-monkey-talkie-release-1"
 
 
