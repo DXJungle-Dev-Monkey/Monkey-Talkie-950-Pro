@@ -157,7 +157,7 @@ impl App {
         let freq = if p2000_mode { self.set.p2000_freq } else { self.set.pocsag_freq };
         let mut head = Buf::<20>::new();
         // DEC-24.1: the name in the capcode's place
-        let prefix: &[u8] = if p2000_mode { b"P2000 " } else { b"POCSAG " };
+        let prefix: &[u8] = if p2000_mode { b"P2000 " } else { b"Pager " };
         match &name {
             Some(n) => {
                 head.push(prefix);
