@@ -27,6 +27,7 @@ static MESSAGES: AtomicU32 = AtomicU32::new(0);
 static INVALID_BIW: AtomicU32 = AtomicU32::new(0);
 static BAD_PAIRS: AtomicU32 = AtomicU32::new(0);
 static UNSUPPORTED_VECTORS: AtomicU32 = AtomicU32::new(0);
+static INVALID_PAGE_VECTORS: AtomicU32 = AtomicU32::new(0);
 static ALPHA_PAGES: AtomicU32 = AtomicU32::new(0);
 static NUMERIC_PAGES: AtomicU32 = AtomicU32::new(0);
 static ALPHA_BAD_WORDS: AtomicU32 = AtomicU32::new(0);
@@ -41,7 +42,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn clear() {
-    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS] {
+    for counter in [&FRAMES, &SYNCS, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS] {
         counter.store(0, Ordering::Relaxed);
     }
 }
@@ -72,6 +73,7 @@ pub fn publish(s: Stats) {
     INVALID_BIW.store(s.invalid_biw, Ordering::Relaxed);
     BAD_PAIRS.store(s.bad_pairs, Ordering::Relaxed);
     UNSUPPORTED_VECTORS.store(s.unsupported_vectors, Ordering::Relaxed);
+    INVALID_PAGE_VECTORS.store(s.invalid_page_vectors, Ordering::Relaxed);
     ALPHA_PAGES.store(s.alpha_pages, Ordering::Relaxed);
     NUMERIC_PAGES.store(s.numeric_pages, Ordering::Relaxed);
     ALPHA_BAD_WORDS.store(s.alpha_bad_words, Ordering::Relaxed);
@@ -100,6 +102,7 @@ pub fn snapshot() -> Stats {
         invalid_biw: INVALID_BIW.load(Ordering::Relaxed),
         bad_pairs: BAD_PAIRS.load(Ordering::Relaxed),
         unsupported_vectors: UNSUPPORTED_VECTORS.load(Ordering::Relaxed),
+        invalid_page_vectors: INVALID_PAGE_VECTORS.load(Ordering::Relaxed),
         alpha_pages: ALPHA_PAGES.load(Ordering::Relaxed),
         numeric_pages: NUMERIC_PAGES.load(Ordering::Relaxed),
         alpha_bad_words: ALPHA_BAD_WORDS.load(Ordering::Relaxed),
