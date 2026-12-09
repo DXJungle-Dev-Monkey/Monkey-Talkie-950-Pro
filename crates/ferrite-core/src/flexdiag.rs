@@ -52,7 +52,7 @@ pub fn note_page_queue_drop() {
     if enabled() { PAGE_QUEUE_DROPS.fetch_add(1, Ordering::Relaxed); }
 }
 
-pub fn publish(s: Stats) {
+pub fn publish(s: &Stats) {
     FRAMES.store(s.frames, Ordering::Relaxed);
     SYNCS.store(s.syncs, Ordering::Relaxed);
     LOST_SYNCS.store(s.lost_syncs, Ordering::Relaxed);
