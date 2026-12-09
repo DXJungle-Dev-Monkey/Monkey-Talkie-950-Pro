@@ -1772,7 +1772,7 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
 /// A receive-only FLEX diagnostic switch and compact counter snapshot. Work in
 /// the sample callback is limited to counter increments; formatting is here.
 fn flex_diag(t: &mut Toks) -> Result<Done, No> {
-    const USAGE: Txt = txt!("flex [stats|words|debug on|off]");
+    const USAGE: Txt = txt!("flex [stats|detail|words|debug on|off]");
     match t.next()? {
         Some(Tok::Word(w)) if same(w, b"debug") => {
             let on = match t.next()? {
@@ -1805,6 +1805,17 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
                 s.chase_recovered.min(99_999), s.uncorrectable.min(99_999),
                 s.addresses.min(99_999), s.vectors.min(99_999), s.messages.min(99_999),
                 s.parity_corrections.min(99_999), s.max_timing_error_samples);
+            Ok(Done::Said(out))
+        }
+        Some(Tok::Word(w)) if same(w, b"detail") => {
+            if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
+            let s = ferrite_core::flexdiag::snapshot();
+            let mut out = Msg::new();
+            put!(out, "BIW{} pair{} type{} A{}/?{} N{}/?{} Q{}",
+                s.invalid_biw.min(99_999), s.bad_pairs.min(99_999), s.unsupported_vectors.min(99_999),
+                s.alpha_pages.min(99_999), s.alpha_bad_words.min(99_999),
+                s.numeric_pages.min(99_999), s.numeric_bad_words.min(99_999),
+                s.page_queue_drops.min(99_999));
             Ok(Done::Said(out))
         }
         Some(Tok::Word(w)) if same(w, b"words") => {
