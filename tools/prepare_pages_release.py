@@ -101,22 +101,30 @@ def package_test_build():
     artifact_id = config.get("artifact_id")
     if not isinstance(artifact_id, int):
         raise SystemExit("The pinned test build has no Actions artifact ID.")
-    url = f"{ARTIFACT_API}/{artifact_id}/zip"
-    try:
-        archive = get_bytes(url)
-    except urllib.error.HTTPError as error:
-        if error.code in (404, 410):
-            print(f"Test build artifact {artifact_id} has expired; publishing stable releases only.")
-            return None
-        raise
+    firmware_name = config["firmware"]["file"]
+    local_artifact_dir = os.environ.get("PINNED_TEST_BUILD_DIR")
+    if local_artifact_dir:
+        try:
+            firmware_bytes = (Path(local_artifact_dir) / firmware_name).read_bytes()
+            metadata_bytes = (Path(local_artifact_dir) / "development-metadata.json").read_bytes()
+        except OSError as error:
+            raise SystemExit(f"The downloaded pinned test build artifact is incomplete: {error}")
+    else:
+        url = f"{ARTIFACT_API}/{artifact_id}/zip"
+        try:
+            archive = get_bytes(url)
+        except urllib.error.HTTPError as error:
+            if error.code in (404, 410):
+                print(f"Test build artifact {artifact_id} has expired; publishing stable releases only.")
+                return None
+            raise
 
-    try:
-        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-            firmware_name = config["firmware"]["file"]
-            firmware_bytes = bundle.read(firmware_name)
-            metadata_bytes = bundle.read("development-metadata.json")
-    except (KeyError, zipfile.BadZipFile) as error:
-        raise SystemExit(f"The pinned test build artifact is incomplete: {error}")
+        try:
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                firmware_bytes = bundle.read(firmware_name)
+                metadata_bytes = bundle.read("development-metadata.json")
+        except (KeyError, zipfile.BadZipFile) as error:
+            raise SystemExit(f"The pinned test build artifact is incomplete: {error}")
 
     metadata = json.loads(metadata_bytes)
     if metadata.get("format") != FORMAT:
