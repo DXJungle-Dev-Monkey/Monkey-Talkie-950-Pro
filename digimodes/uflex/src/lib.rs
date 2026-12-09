@@ -418,6 +418,9 @@ impl Receiver {
 
     pub const fn stats(&self) -> Stats { self.stats }
 
+    /// Borrow the counters for low-stack snapshot publication from the audio task.
+    pub const fn stats_ref(&self) -> &Stats { &self.stats }
+
     /// Compatibility helper for tests and non-audio callers.
     pub fn push(&mut self, x: i16, mut found: impl FnMut(&Message)) {
         self.push_sample(x);
