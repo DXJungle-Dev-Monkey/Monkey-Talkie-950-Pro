@@ -114,6 +114,19 @@ impl Fragment {
         Self { active: false, capcode: 0, number: 0, next: 0, last_frame: 0, len: 0, truncated: false, text: [0; TEXT_MAX] }
     }
 
+    unsafe fn init_in(dst: *mut Self) {
+        unsafe {
+            core::ptr::addr_of_mut!((*dst).active).write(false);
+            core::ptr::addr_of_mut!((*dst).capcode).write(0);
+            core::ptr::addr_of_mut!((*dst).number).write(0);
+            core::ptr::addr_of_mut!((*dst).next).write(0);
+            core::ptr::addr_of_mut!((*dst).last_frame).write(0);
+            core::ptr::addr_of_mut!((*dst).len).write(0);
+            core::ptr::addr_of_mut!((*dst).truncated).write(false);
+            core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).text).cast::<u8>(), 0, TEXT_MAX);
+        }
+    }
+
     fn clear(&mut self) {
         self.active = false;
         self.len = 0;
@@ -155,6 +168,17 @@ struct Reassembler {
 impl Reassembler {
     const fn new() -> Self {
         Self { slots: [Fragment::new(); FRAGMENTS], frame: 0, next_slot: 0 }
+    }
+
+    unsafe fn init_in(dst: *mut Self) {
+        unsafe {
+            let slots = core::ptr::addr_of_mut!((*dst).slots).cast::<Fragment>();
+            for i in 0..FRAGMENTS {
+                Fragment::init_in(slots.add(i));
+            }
+            core::ptr::addr_of_mut!((*dst).frame).write(0);
+            core::ptr::addr_of_mut!((*dst).next_slot).write(0);
+        }
     }
 
     fn on_frame(&mut self) {
@@ -228,6 +252,23 @@ impl Reassembler {
 impl Frame {
     const fn new() -> Self {
         Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
+    }
+
+    unsafe fn init_in(dst: *mut Self) {
+        unsafe {
+            core::ptr::addr_of_mut!((*dst).state).write(State::Hunt);
+            core::ptr::addr_of_mut!((*dst).count).write(0);
+            core::ptr::addr_of_mut!((*dst).inverted).write(false);
+            core::ptr::addr_of_mut!((*dst).fiw).write(0);
+            core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).words).cast::<u32>(), 0, WORDS);
+            core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).confidence).cast::<u8>(), 0xFF, WORDS * 8);
+            core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).decoded).cast::<u32>(), 0, WORDS);
+            core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).good).cast::<bool>(), 0, WORDS);
+            core::ptr::addr_of_mut!((*dst).data_bit).write(0);
+            core::ptr::addr_of_mut!((*dst).page_address).write(0);
+            core::ptr::addr_of_mut!((*dst).page_vector).write(0);
+            core::ptr::addr_of_mut!((*dst).page_end).write(0);
+        }
     }
 
     fn begin(&mut self, inverted: bool) {
@@ -413,6 +454,25 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 impl Receiver {
     pub const fn new() -> Self {
         Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, unsupported_modes: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0, audio_overruns: 0 }, debug: false }
+    }
+
+    /// Initialize a receiver directly in its final slot to avoid a large temporary on the DSP stack.
+    pub fn init_in(storage: &mut core::mem::MaybeUninit<Self>) {
+        let dst = storage.as_mut_ptr();
+        unsafe {
+            core::ptr::addr_of_mut!((*dst).dc).write(0);
+            core::ptr::addr_of_mut!((*dst).phase).write(0);
+            core::ptr::addr_of_mut!((*dst).last_high).write(None);
+            core::ptr::addr_of_mut!((*dst).crossed).write(false);
+            core::ptr::addr_of_mut!((*dst).no_crossing_symbols).write(0);
+            core::ptr::addr_of_mut!((*dst).ones).write(0);
+            core::ptr::addr_of_mut!((*dst).samples).write(0);
+            core::ptr::addr_of_mut!((*dst).sync).write(0);
+            Frame::init_in(core::ptr::addr_of_mut!((*dst).frame));
+            Reassembler::init_in(core::ptr::addr_of_mut!((*dst).fragments));
+            core::ptr::addr_of_mut!((*dst).stats).write(Stats::default());
+            core::ptr::addr_of_mut!((*dst).debug).write(false);
+        }
     }
 
     pub fn set_debug(&mut self, on: bool) {
