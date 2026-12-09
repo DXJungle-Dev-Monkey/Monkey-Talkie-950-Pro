@@ -54,3 +54,12 @@ Bij het openen van Event Log kiest de app automatisch P2000, Pager (POCSAG) of A
 Deze counters worden alleen bij ingeschakelde diagnose bijgewerkt; geen per-codeword tekst wordt naar de console geschreven vanuit de samplecallback. De huidige interface biedt nog geen per-page RSSI of FLEX-specifieke DMA-overrunmeting. De generieke ADC-late counter en een on-air ruwe capture zijn nodig om CPU-/DMA-verlies of het RF-signaal als oorzaak vast te stellen. De huidige consolewaarden op zichzelf bewijzen dat niet.
 
 De decoder ontvangt 1600 baud 2-FSK. Synchronisatie levert ook cycle- en framenummer uit de FIW; de actuele systeemklok is niet nodig om codewoorden of berichten te decoderen. In deze DSP-interface is geen per-event RSSI- of DMA-overrunmeting beschikbaar; de Console rapporteert die daarom niet als gemeten waarde.
+
+
+### Nieuwe testbuilddiagnose
+
+flex detail vult flex stats aan met ongeldige/missende BIW's, BCH-beschadigde adres/vector-paren, niet-ondersteunde vectortypen, aantal alpha/numerieke vectors, beschadigde codewoorden in die tekstblokken en gemiste pagina's bij een volle UI-wachtrij. De decoder probeert per frame 88 codewoorden; vergelijk frames × 88 met het aantal geldige plus onherstelbare codewoorden uit flex stats.
+
+Een ? in een tekstpagina is een invulwaarde voor tekens uit een onherstelbaar codewoord. Een [ of ] is onderdeel van de FLEX-numerieke tekenset; herhaling wijst vaak op verkeerd gekozen vectorsoort, een beschadigde vector of inhoudelijke codewoordfouten. De interleaver gebruikt een vaste 8-way bitmapping. Als geldige BCH-codewoorden maar onzinnige vectoren/tekens verschijnen, rapporteer dan ook flex words en flex detail.
+
+De pagina-wachtrij teller meet alleen verlies nadat de decoder al een Page heeft gemaakt. Hij kan ontbrekende volledige gebeurtenissen verklaren bij drukte, maar geen beschadigde tekst binnen een pagina. De huidige firmware telt geen FLEX-specifieke ADC/DMA overrun en heeft geen per-frame RSSI of ruwe discriminatoropname; synchronisatieverlies tijdens de datablokken kan daarom niet sluitend aan RF versus sampleverlies worden toegewezen. Een opname van ruwe discriminator-samples is nodig om die stap te onderscheiden.
