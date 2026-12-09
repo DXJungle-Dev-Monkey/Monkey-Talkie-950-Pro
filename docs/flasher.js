@@ -66,8 +66,8 @@ function usableTestBuild(candidate) {
   const digest = String(asset?.digest || "").replace(/^sha256:/i, "").toLowerCase();
   return candidate?.kind === "test" &&
     meta?.format === METADATA_FORMAT &&
-    /^\d+\\.\d+\\.\d+$/.test(meta?.monkey_talkie_version || "") &&
-    /^\d+\\.\d+\\.\d+$/.test(meta?.ferrite_base_version || "") &&
+    /^\d+\.\d+\.\d+$/.test(meta?.monkey_talkie_version || "") &&
+    /^\d+\.\d+\.\d+$/.test(meta?.ferrite_base_version || "") &&
     /^[0-9a-f]{40}$/i.test(meta?.commit || "") &&
     meta?.firmware?.signed === false &&
     asset?.name === meta?.firmware?.file &&
