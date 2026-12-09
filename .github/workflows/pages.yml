@@ -7,6 +7,7 @@ on:
       - "docs/**"
       - "tools/prepare_pages_release.py"
       - "release/ferrite-console-core-rev.txt"
+      - "release/webflash-testbuild.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
