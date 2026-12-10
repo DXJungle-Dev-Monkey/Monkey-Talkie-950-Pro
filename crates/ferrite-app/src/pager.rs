@@ -4,7 +4,7 @@
 use crate::data::{Event, Src};
 use crate::App;
 use ferrite_core::decoders::Page;
-use ferrite_core::msg::LiveAll;
+use ferrite_core::msg::{LiveAll, RadioCmd};
 use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
@@ -174,6 +174,11 @@ impl App {
         self.pages_boot = self.pages_boot.saturating_add(1); // DEC-20.1: the card's count and newest page
         self.last_page = (p.capcode, self.now);
         self.last_page_name = name.unwrap_or_default();
+        // DEC-7.1 (ferrite#433): a page shown plays the message sound, as a message to you does (APRS-6.1); from
+        // DAC1, so the slot's quick mute (HOME-15, the received audio only) doesn't silence it
+        if self.aprs.sound != 0 {
+            self.out.push(RadioCmd::Chime { sound: self.aprs.sound, level: self.set.msg_level() });
+        }
         // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
         let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
         let src = if p2000_mode { Src::P2000 } else { Src::Pocsag };
