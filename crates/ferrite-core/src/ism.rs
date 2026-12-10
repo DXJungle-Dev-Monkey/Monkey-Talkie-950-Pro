@@ -94,7 +94,9 @@ impl Analyzer {
         self.mark_samples = self.mark_samples.saturating_add(1);
         let mark = samples_to_us(self.mark_samples);
         let space = samples_to_us(self.space_samples);
-        if (MIN_PULSE_US..=MAX_PULSE_US).contains(&mark) {
+        // Keep this hot-path bound check as scalar comparisons: the DMA interrupt must not
+        // read an anonymous range table from slow flash.
+        if mark >= MIN_PULSE_US && mark <= MAX_PULSE_US {
             let pair = Pulse { mark_us: mark, space_us: space };
             record(pair);
             PULSES.fetch_add(1, Ordering::Relaxed);
