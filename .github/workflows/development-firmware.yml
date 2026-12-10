@@ -25,11 +25,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git merge --no-commit --no-ff -X ours refs/tags/upstream-v0.9.12 || true
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            git checkout --ours -- "$path"
-            git add -- "$path"
-          done < <(git diff --name-only --diff-filter=U)
+          git checkout --ours -- .
+          git add -u
           if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
             echo "Unresolved merge conflicts remain"
             git diff --name-only --diff-filter=U
