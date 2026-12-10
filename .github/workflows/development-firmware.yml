@@ -58,7 +58,7 @@ jobs:
               raise SystemExit("Could not combine Ferrite 0.9.12 and P2000 persisted settings")
           s = s.replace(old, new, 1)
           marker = "/// The format of "
-          consts = "/// TONE-21 and SND-15 settings appended by Ferrite 0.9.12.\\n#[cfg(test)]\\npub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;\\n#[cfg(test)]\\npub(crate) const KEYS_DIM_AF_BYTES: usize = 7;\\n\\n"
+          consts = "/// TONE-21 and SND-15 settings appended by Ferrite 0.9.12.\n#[cfg(test)]\npub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;\n#[cfg(test)]\npub(crate) const KEYS_DIM_AF_BYTES: usize = 7;\n\n"
           if marker not in s:
               raise SystemExit("Could not add settings compatibility constants")
           s = s.replace(marker, consts + marker, 1)
