@@ -95,7 +95,8 @@ struct Frame {
     page_end: usize,
     /// BCH/Chase work is spread across incoming samples so one frame cannot stall the audio loop.
     decode_cursor: usize,
-    preparing: bool,
+    decode_available: usize,
+    finalize_pending: bool,
     prepared: bool,
 }
 
@@ -255,7 +256,7 @@ impl Reassembler {
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, preparing: false, prepared: false }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, decode_available: 0, finalize_pending: false, prepared: false }
     }
 
     unsafe fn init_in(dst: *mut Self) {
@@ -273,7 +274,8 @@ impl Frame {
             core::ptr::addr_of_mut!((*dst).page_vector).write(0);
             core::ptr::addr_of_mut!((*dst).page_end).write(0);
             core::ptr::addr_of_mut!((*dst).decode_cursor).write(0);
-            core::ptr::addr_of_mut!((*dst).preparing).write(false);
+            core::ptr::addr_of_mut!((*dst).decode_available).write(0);
+            core::ptr::addr_of_mut!((*dst).finalize_pending).write(false);
             core::ptr::addr_of_mut!((*dst).prepared).write(false);
         }
     }
@@ -318,6 +320,15 @@ impl Frame {
                     self.data_bit = 0;
                     self.words.fill(0);
                     self.confidence.fill(0xFF);
+                    self.decoded.fill(0);
+                    self.good.fill(false);
+                    self.page_address = 0;
+                    self.page_vector = 0;
+                    self.page_end = 0;
+                    self.decode_cursor = 0;
+                    self.decode_available = 0;
+                    self.finalize_pending = false;
+                    self.prepared = false;
                 }
             }
             State::Data => {
@@ -329,9 +340,13 @@ impl Frame {
                 let cs = (bi & 3) * 2;
                 self.confidence[ci] = (self.confidence[ci] & !(3 << cs)) | ((confidence & 3) << cs);
                 self.data_bit += 1;
+                // The FLEX block interleave completes eight 32-bit words every 256 symbols.
+                if self.data_bit % 256 == 0 {
+                    self.decode_available = (self.data_bit / 32).min(WORDS);
+                }
                 if self.data_bit == DATA_BITS {
                     if debug { stats.frames = stats.frames.saturating_add(1); }
-                    self.begin_prepare();
+                    self.finalize_pending = true;
                     self.state = State::Hunt;
                     return true;
                 }
@@ -340,22 +355,10 @@ impl Frame {
         false
     }
 
-    /// Start deferred decoding. The symbol callback only changes a few fields at frame end.
-    fn begin_prepare(&mut self) {
-        self.decoded.fill(0);
-        self.good.fill(false);
-        self.page_address = 0;
-        self.page_vector = 0;
-        self.page_end = 0;
-        self.decode_cursor = 0;
-        self.preparing = true;
-        self.prepared = false;
-    }
-
-    /// Decode one codeword per input sample; Chase recovery is the expensive part.
-    /// This keeps the 24 kHz audio loop from doing all 88 words in one 8 ms block.
-    fn prepare_one(&mut self, stats: &mut Stats, debug: bool) {
-        if !self.preparing { return; }
+    /// Decode one interleaved codeword when its last symbol has arrived.
+    /// Spreading Chase recovery across the whole frame avoids one large audio-loop burst.
+    fn decode_one(&mut self, stats: &mut Stats, debug: bool) {
+        if self.decode_cursor >= self.decode_available { return; }
         let i = self.decode_cursor;
         if let Some((w, corrected)) = decode_word_confident(self.words[i], &self.confidence, i) {
             self.decoded[i] = w;
@@ -377,9 +380,13 @@ impl Frame {
             stats.last_bad_codeword = self.words[i];
         }
         self.decode_cursor += 1;
-        if self.decode_cursor < WORDS { return; }
+        if self.decode_cursor == WORDS && self.finalize_pending {
+            self.finish_prepare(stats, debug);
+        }
+    }
 
-        self.preparing = false;
+    fn finish_prepare(&mut self, stats: &mut Stats, debug: bool) {
+        self.finalize_pending = false;
         self.prepared = true;
         if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF {
             if debug { stats.invalid_biw = stats.invalid_biw.saturating_add(1); }
@@ -398,8 +405,14 @@ impl Frame {
 
     #[cfg(test)]
     fn prepare(&mut self, stats: &mut Stats, debug: bool) {
-        self.begin_prepare();
-        while self.preparing { self.prepare_one(stats, debug); }
+        self.decode_cursor = 0;
+        self.decode_available = WORDS;
+        self.finalize_pending = false;
+        self.prepared = false;
+        self.decoded.fill(0);
+        self.good.fill(false);
+        while self.decode_cursor < WORDS { self.decode_one(stats, debug); }
+        self.finish_prepare(stats, debug);
     }
 
     /// Decode at most one address/vector pair. Callers drain this after the audio
@@ -526,7 +539,7 @@ impl Receiver {
     /// stacking the large FLEX frame parser with the event queue callback.
     #[inline(never)]
     pub fn push_sample(&mut self, x: i16) {
-        self.frame.prepare_one(&mut self.stats, self.debug);
+        self.frame.decode_one(&mut self.stats, self.debug);
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
         let high = (x as i32) >= dc;
