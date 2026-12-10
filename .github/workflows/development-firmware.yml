@@ -50,6 +50,19 @@ jobs:
           if (all_n, menu_n) != (1, 1):
               raise SystemExit(f"Could not reconcile Ferrite menu sizes: ALL={all_n}, MENU0={menu_n}")
           p.write_text(s)
+          p = Path("crates/ferrite-app/src/persist.rs")
+          s = p.read_text()
+          old = "air_freq, p2000_mode, p2000_freq, p2000_cap });"
+          new = "air_freq, p2000_mode, p2000_freq, p2000_cap, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off, tx_hpf, preemph, rx_hpf, deemph });"
+          if old not in s:
+              raise SystemExit("Could not combine Ferrite 0.9.12 and P2000 persisted settings")
+          s = s.replace(old, new, 1)
+          marker = "/// The format of "
+          consts = "/// TONE-21 and SND-15 settings appended by Ferrite 0.9.12.\\n#[cfg(test)]\\npub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;\\n#[cfg(test)]\\npub(crate) const KEYS_DIM_AF_BYTES: usize = 7;\\n\\n"
+          if marker not in s:
+              raise SystemExit("Could not add settings compatibility constants")
+          s = s.replace(marker, consts + marker, 1)
+          p.write_text(s)
           PY
           cargo generate-lockfile
           grep -q 'P2000 FLEX' crates/ferrite-app/src/settings.rs
