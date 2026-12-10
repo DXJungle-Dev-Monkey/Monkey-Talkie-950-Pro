@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -15,6 +15,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Integrate Ferrite 0.9.12 on ISM test branch
+        if: github.ref == 'refs/heads/codex/ism-decoder-test-1.0.3'
+        run: |
+          git remote add ferrite-upstream https://github.com/FerriteFW/ferrite.git
+          git fetch --no-tags ferrite-upstream refs/tags/v0.9.12:refs/tags/upstream-v0.9.12
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --no-commit --no-ff -X ours refs/tags/upstream-v0.9.12 || true
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            git checkout --ours -- "$path"
+            git add -- "$path"
+          done < <(git diff --name-only --diff-filter=U)
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+            echo "Unresolved merge conflicts remain"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("Cargo.toml")
+          s = p.read_text()
+          s, n = re.subn(r'(\[workspace\.package\][\s\S]*?^version\s*=\s*)"0\.9\.11"', r'\g<1>"0.9.12"', s, count=1, flags=re.M)
+          if n != 1:
+              raise SystemExit("Could not update Ferrite base version to 0.9.12")
+          p.write_text(s)
+          PY
+          cargo generate-lockfile
+          grep -q 'P2000 FLEX' crates/ferrite-app/src/settings.rs
+          grep -q 'pub fn audio_filters' crates/ferrite-app/src/settings.rs
+          git add Cargo.toml Cargo.lock
+          git commit -m "Merge Ferrite 0.9.12 into ISM/P2000 test [skip ci]"
+          echo "FERRITE_MERGE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
@@ -59,6 +95,9 @@ jobs:
           path: target/out/
           if-no-files-found: error
           retention-days: 30
+      - name: Push merged test branch
+        if: success() && github.ref == 'refs/heads/codex/ism-decoder-test-1.0.3' && env.FERRITE_MERGE_COMMIT != ''
+        run: git push origin "$FERRITE_MERGE_COMMIT:refs/heads/codex/ism-decoder-test-1.0.3"
       - name: Keep the workflow red if software tests failed
         if: steps.software_tests.outcome == 'failure'
         run: |
