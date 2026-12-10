@@ -557,7 +557,7 @@ impl Receiver {
         self.last_high = Some(high);
 
         let percent = self.phase.saturating_mul(100) / 2_400_000;
-        if (10..90).contains(&percent) {
+        if (20..80).contains(&percent) {
             self.ones += high as u8;
             self.samples += 1;
         }
