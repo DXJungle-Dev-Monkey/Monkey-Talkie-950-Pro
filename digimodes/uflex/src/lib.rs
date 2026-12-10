@@ -93,6 +93,10 @@ struct Frame {
     page_address: usize,
     page_vector: usize,
     page_end: usize,
+    /// BCH/Chase work is spread across incoming samples so one frame cannot stall the audio loop.
+    decode_cursor: usize,
+    preparing: bool,
+    prepared: bool,
 }
 
 /// A bounded, per-capcode FLEX fragment reassembler. Storage is fixed so a
@@ -251,7 +255,7 @@ impl Reassembler {
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0 }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, preparing: false, prepared: false }
     }
 
     unsafe fn init_in(dst: *mut Self) {
@@ -268,6 +272,9 @@ impl Frame {
             core::ptr::addr_of_mut!((*dst).page_address).write(0);
             core::ptr::addr_of_mut!((*dst).page_vector).write(0);
             core::ptr::addr_of_mut!((*dst).page_end).write(0);
+            core::ptr::addr_of_mut!((*dst).decode_cursor).write(0);
+            core::ptr::addr_of_mut!((*dst).preparing).write(false);
+            core::ptr::addr_of_mut!((*dst).prepared).write(false);
         }
     }
 
@@ -324,7 +331,7 @@ impl Frame {
                 self.data_bit += 1;
                 if self.data_bit == DATA_BITS {
                     if debug { stats.frames = stats.frames.saturating_add(1); }
-                    self.prepare(stats, debug);
+                    self.begin_prepare();
                     self.state = State::Hunt;
                     return true;
                 }
@@ -333,35 +340,47 @@ impl Frame {
         false
     }
 
-    fn prepare(&mut self, stats: &mut Stats, debug: bool) {
+    /// Start deferred decoding. The symbol callback only changes a few fields at frame end.
+    fn begin_prepare(&mut self) {
         self.decoded.fill(0);
         self.good.fill(false);
         self.page_address = 0;
         self.page_vector = 0;
         self.page_end = 0;
-        for i in 0..WORDS {
-            if let Some((w, corrected)) = decode_word_confident(self.words[i], &self.confidence, i) {
-                self.decoded[i] = w;
-                self.good[i] = true;
-                if debug {
-                    stats.codewords = stats.codewords.saturating_add(1);
-                    stats.corrected = stats.corrected.saturating_add((corrected != 0) as u32);
-                    stats.corrected_one = stats.corrected_one.saturating_add((corrected == 1) as u32);
-                    stats.corrected_two = stats.corrected_two.saturating_add((corrected == 2) as u32);
-                    stats.chase_recovered = stats.chase_recovered.saturating_add((corrected >= 3) as u32);
-                    // A BCH-clean word is already canonical. Re-encode only when a correction actually occurred,
-                    // keeping opt-in diagnostics off the expensive path for the common clean codeword.
-                    let corrected_word = if corrected == 0 { self.words[i] } else { encode_word(w) };
-                    stats.parity_corrections = stats.parity_corrections
-                        .saturating_add(((self.words[i] ^ corrected_word) >> 31) & 1);
-                    stats.last_raw_codeword = self.words[i];
-                    stats.last_corrected_codeword = corrected_word;
-                }
-            } else if debug {
-                stats.uncorrectable = stats.uncorrectable.saturating_add(1);
-                stats.last_bad_codeword = self.words[i];
+        self.decode_cursor = 0;
+        self.preparing = true;
+        self.prepared = false;
+    }
+
+    /// Decode one codeword per input sample; Chase recovery is the expensive part.
+    /// This keeps the 24 kHz audio loop from doing all 88 words in one 8 ms block.
+    fn prepare_one(&mut self, stats: &mut Stats, debug: bool) {
+        if !self.preparing { return; }
+        let i = self.decode_cursor;
+        if let Some((w, corrected)) = decode_word_confident(self.words[i], &self.confidence, i) {
+            self.decoded[i] = w;
+            self.good[i] = true;
+            if debug {
+                stats.codewords = stats.codewords.saturating_add(1);
+                stats.corrected = stats.corrected.saturating_add((corrected != 0) as u32);
+                stats.corrected_one = stats.corrected_one.saturating_add((corrected == 1) as u32);
+                stats.corrected_two = stats.corrected_two.saturating_add((corrected == 2) as u32);
+                stats.chase_recovered = stats.chase_recovered.saturating_add((corrected >= 3) as u32);
+                let corrected_word = if corrected == 0 { self.words[i] } else { encode_word(w) };
+                stats.parity_corrections = stats.parity_corrections
+                    .saturating_add(((self.words[i] ^ corrected_word) >> 31) & 1);
+                stats.last_raw_codeword = self.words[i];
+                stats.last_corrected_codeword = corrected_word;
             }
+        } else if debug {
+            stats.uncorrectable = stats.uncorrectable.saturating_add(1);
+            stats.last_bad_codeword = self.words[i];
         }
+        self.decode_cursor += 1;
+        if self.decode_cursor < WORDS { return; }
+
+        self.preparing = false;
+        self.prepared = true;
         if !self.good[0] || self.decoded[0] == 0 || self.decoded[0] == 0x1F_FFFF {
             if debug { stats.invalid_biw = stats.invalid_biw.saturating_add(1); }
             return;
@@ -377,9 +396,16 @@ impl Frame {
         self.page_end = v;
     }
 
+    #[cfg(test)]
+    fn prepare(&mut self, stats: &mut Stats, debug: bool) {
+        self.begin_prepare();
+        while self.preparing { self.prepare_one(stats, debug); }
+    }
+
     /// Decode at most one address/vector pair. Callers drain this after the audio
     /// sample path returns so message formatting never nests under demodulation.
     fn next_page(&mut self, stats: &mut Stats, debug: bool) -> Option<Message> {
+        if !self.prepared { return None; }
         while self.page_address < self.page_end {
             let i = self.page_address;
             let j = self.page_vector;
@@ -500,6 +526,7 @@ impl Receiver {
     /// stacking the large FLEX frame parser with the event queue callback.
     #[inline(never)]
     pub fn push_sample(&mut self, x: i16) {
+        self.frame.prepare_one(&mut self.stats, self.debug);
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
         let high = (x as i32) >= dc;
