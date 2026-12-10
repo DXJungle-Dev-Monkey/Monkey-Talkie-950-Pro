@@ -317,15 +317,14 @@ pub fn meter_report() -> ferrite_core::rxmeter::Report {
     METER.lock(|m| m.get())
 }
 
-/// Decision 316: the decimator for the listening mode: the data path (flat to 8 kHz) under the bench's raw stream
-/// (LINK-13.9), the decoders' own otherwise. The decoders take the same samples.
-fn decim(listen: u8) -> Decim {
+/// Decision 316: the decimator for listening. FLEX uses the wider data-path filter; the bench raw stream uses it too.
+fn decim(listen: u8, flex: bool) -> Decim {
     #[cfg(feature = "bench")]
     if ferrite_core::rawaudio::rate(listen).is_some() {
         return Decim::wide();
     }
     let _ = listen;
-    Decim::new()
+    if flex { Decim::wide() } else { Decim::new() }
 }
 
 /// Frames decoded and dropped (the UI hadn't taken the last two). APRS-56: with the frames that failed their FCS
@@ -496,7 +495,7 @@ pub async fn task() {
                     DspCmd::Audio(mode) => {
                         if mode != listen {
                             stream.set(mode);
-                            dec = decim(mode); // the raw stream takes the data path (decision 316)
+                            dec = decim(mode, slot.is_pager()); // the raw stream takes the data path (decision 316)
                         }
                         listen = mode;
                     }
@@ -524,6 +523,7 @@ pub async fn task() {
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
                 // ACARS-11: likewise ACARS's (SSTV first: the two screens are never open together)
                 let claim = if sstv { Claim::Sstv } else if acars { Claim::Acars } else { Claim::None };
+                let was_pager = slot.is_pager();
                 if claim != slot.claim() {
                     slot.set(claim, DecoderKind::Off);
                     running = DecoderKind::Off;
@@ -532,12 +532,15 @@ pub async fn task() {
                     running = kind;
                     slot.set(Claim::None, kind);
                 }
+                if was_pager != slot.is_pager() {
+                    dec = decim(listen, slot.is_pager());
+                }
                 // PWR-26.9: AFSK only while the APRS slot's squelch is open, and its tail; the pager decoder always
                 let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on;
                 if want && !capturing {
                     clock::for_audio().await; // PWR-26.4: the speed first, never under a running capture
                     adc::init();
-                    dec = decim(listen);
+                    dec = decim(listen, slot.is_pager());
                     audio::capture_start();
                     if running == DecoderKind::Afsk {
                         CAPTURES.fetch_add(1, Relaxed);
@@ -583,7 +586,7 @@ pub async fn task() {
                 if halves.is_multiple_of(RECHECK_HALVES) && clock::is_low() && clock::AUDIO_RAISES.load(Relaxed) {
                     audio::capture_stop();
                     clock::for_audio().await;
-                    dec = decim(listen);
+                    dec = decim(listen, slot.is_pager());
                     audio::capture_start();
                     continue;
                 }
@@ -664,7 +667,7 @@ pub async fn task() {
                 play_test(g, eq).await;
                 if capturing {
                     clock::for_audio().await;
-                    dec = decim(listen);
+                    dec = decim(listen, slot.is_pager());
                     audio::capture_start();
                 }
             }
@@ -677,7 +680,7 @@ pub async fn task() {
                 if capturing {
                     clock::for_audio().await;
                     adc::init();
-                    dec = decim(listen);
+                    dec = decim(listen, slot.is_pager());
                     audio::capture_start();
                 }
                 SSTV_DONE.signal(whole);
@@ -699,7 +702,7 @@ pub async fn task() {
                     if !capturing {
                         adc::init();
                     }
-                    dec = decim(listen);
+                    dec = decim(listen, slot.is_pager());
                     audio::capture_start();
                 }
                 capturing = want;
