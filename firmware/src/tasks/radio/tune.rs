@@ -191,7 +191,9 @@ impl Radio {
         let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data };
         // SQL-1: stock's thresholds for this frequency and the slot's level (stock writes them at each receive
         // setup); only when they differ from what the chip has; before receive on (SQL-18.9).
-        let regs = self.sqcal.regs(f, slot.sq);
+        // ISM audio capture needs the chip's hardware gate disabled too. SQL level 0 only
+        // selects the lowest calibrated threshold; the UHF noise gate can still report closed.
+        let regs = if s == ism::ISM_TUNED { (0, 0) } else { self.sqcal.regs(f, slot.sq) };
         let sq = (self.sq_regs[n as usize] != Some(regs)).then_some(regs);
         self.sq_regs[n as usize] = Some(regs);
         // SQL-18.10 (decision 494): a chip still receiving keeps receive on when only the frequency moved, or when its
