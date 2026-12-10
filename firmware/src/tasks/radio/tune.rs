@@ -179,7 +179,8 @@ impl Radio {
             sat::SAT_TUNED => SlotRx { freq: f, ..SlotRx::DEFAULT },
             // ACARS-11: narrow AM (ACARS's 25 kHz channels; the bench decoded through NAM).
             acars::ACARS_TUNED => SlotRx { freq: f, am: true, narrow: true, ..SlotRx::DEFAULT },
-            ism::ISM_TUNED => SlotRx { freq: f, am: true, narrow: true, ..SlotRx::DEFAULT },
+            // Keep the ISM analyzer's receive squelch open; it has no user-adjustable channel setting.
+            ism::ISM_TUNED => SlotRx { freq: f, am: true, narrow: true, sq: 0, ..SlotRx::DEFAULT },
             // HF mode on chip 1 (18-64 MHz): AM is the mode's own (Param::Mode 2); FM otherwise.
             _ => SlotRx { freq: f, am: self.hf.is_some_and(|h| h.mode == 2), ..SlotRx::DEFAULT },
         };
