@@ -27,6 +27,8 @@ jobs:
           git merge --no-commit --no-ff -X ours refs/tags/upstream-v0.9.12 || true
           git checkout --ours -- .
           git add -u
+          git checkout --theirs -- crates/ferrite-core/src/hangmark.rs
+          git add crates/ferrite-core/src/hangmark.rs
           if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
             echo "Unresolved merge conflicts remain"
             git diff --name-only --diff-filter=U
@@ -40,6 +42,13 @@ jobs:
           s, n = re.subn(r'(\[workspace\.package\][\s\S]*?^version\s*=\s*)"0\.9\.11"', r'\g<1>"0.9.12"', s, count=1, flags=re.M)
           if n != 1:
               raise SystemExit("Could not update Ferrite base version to 0.9.12")
+          p.write_text(s)
+          p = Path("crates/ferrite-app/src/screens/nav.rs")
+          s = p.read_text()
+          s, all_n = re.subn(r'pub const ALL: \[Dest; 73\]', 'pub const ALL: [Dest; 74]', s, count=1)
+          s, menu_n = re.subn(r'pub const MENU0: \[\(&\[u8\], Dest\); 60\]', 'pub const MENU0: [(&[u8], Dest); 62]', s, count=1)
+          if (all_n, menu_n) != (1, 1):
+              raise SystemExit(f"Could not reconcile Ferrite menu sizes: ALL={all_n}, MENU0={menu_n}")
           p.write_text(s)
           PY
           cargo generate-lockfile
