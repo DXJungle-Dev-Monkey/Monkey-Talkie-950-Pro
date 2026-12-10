@@ -48,30 +48,51 @@ impl View for Ism {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        let (rssi, receiving, live_freq) = match cx.live.mode {
+        let (rssi, squelch_open, live_freq) = match cx.live.mode {
             ModeLive::Ism { freq, rssi, open } => (rssi, open, freq),
             _ => (-127, false, 0),
         };
         let stats = ferrite_core::ism::stats();
         let freq = w::freq3(if live_freq != 0 { live_freq } else { self.freq });
         let sig = w::s_text(rssi);
-        let mut lines = Buf::<40>::new();
-        let _ = uwrite!(lines, "Pulse {} us", stats.last_mark_us);
+        let mut pulse = Buf::<40>::new();
+        let _ = uwrite!(pulse, "Mark {}  Space {} us", stats.last_mark_us, stats.last_space_us);
         let mut count = Buf::<24>::new();
         let _ = uwrite!(count, "{} detected", stats.pulses);
-        let mut diag = Buf::<32>::new();
-        let _ = uwrite!(diag, "ADC drops {}  clip {}", stats.adc_overruns, stats.clipped);
-        let stamp = Mix::new().h(freq.as_bytes()).h(sig.as_bytes()).h(&receiving).h(&lines).h(&count).h(&diag).get();
-        if app.dirty(1, stamp) {
+        let mut diag = Buf::<40>::new();
+        let _ = uwrite!(diag, "Samples {} Clip {} Drop {}", stats.samples, stats.clipped, stats.adc_overruns);
+        let mut state = Buf::<40>::new();
+        if live_freq == 0 {
+            state.set(b"Tuning AM receiver...");
+        } else if squelch_open {
+            state.set(b"Squelch open; audio unvalidated");
+        } else {
+            state.set(b"Squelch closed; audio unvalidated");
+        }
+
+        // Keep the static frame separate from the live rows. Clearing the whole analyzer view every
+        // time a pulse or ADC counter changes made the display visibly flash during reception.
+        if app.dirty(1, 1) {
             lcd.fill(0, 24, 240, 190, BG);
             lcd.text4(10, 52, b"Experimental audio analyzer", &UI_12B, AMBER, BG);
+        }
+        if app.dirty(2, Mix::new().h(freq.as_bytes()).get()) {
             w::field(lcd, 10, 220, 68, 87, 82, freq.as_bytes(), const { &w::st(&UI_15B, TEXT, BG, Align::Left) });
+        }
+        if app.dirty(3, Mix::new().h(sig.as_bytes()).get()) {
             w::field(lcd, 10, 220, 92, 111, 106, sig.as_bytes(), const { &w::st(&UI_12B, GREEN, BG, Align::Left) });
-            w::field(lcd, 10, 220, 120, 139, 134, lines.as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Left) });
+        }
+        if app.dirty(4, Mix::new().h(&pulse).get()) {
+            w::field(lcd, 10, 220, 120, 139, 134, pulse.as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Left) });
+        }
+        if app.dirty(5, Mix::new().h(&count).get()) {
             w::field(lcd, 10, 220, 144, 163, 158, count.as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Left) });
+        }
+        if app.dirty(6, Mix::new().h(&diag).get()) {
             w::field(lcd, 10, 220, 168, 187, 182, diag.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-            let note: &[u8] = if receiving { b"Audio path unvalidated" } else { b"AM audio path starting" };
-            lcd.text4(10, 207, note, &UI_12, DIM, BG);
+        }
+        if app.dirty(7, Mix::new().h(&state).get()) {
+            w::field(lcd, 10, 220, 192, 211, 206, state.as_bytes(), const { &w::st(&UI_12, DIM, BG, Align::Left) });
         }
     }
 
