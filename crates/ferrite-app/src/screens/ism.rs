@@ -60,14 +60,14 @@ impl View for Ism {
         let mut count = Buf::<24>::new();
         let _ = uwrite!(count, "{} detected", stats.pulses);
         let mut diag = Buf::<40>::new();
-        let _ = uwrite!(diag, "Samples {} Clip {} Drop {}", stats.samples, stats.clipped, stats.adc_overruns);
+        let _ = uwrite!(diag, "S {} C {} D {}", stats.samples, stats.clipped, stats.adc_overruns);
         let mut state = Buf::<40>::new();
         if live_freq == 0 {
-            state.set(b"Tuning AM receiver...");
+            state.set(b"AM unvalidated; tuning");
         } else if squelch_open {
-            state.set(b"Squelch open; audio unvalidated");
+            state.set(b"AM unvalidated; SQ open");
         } else {
-            state.set(b"Squelch closed; audio unvalidated");
+            state.set(b"AM unvalidated; SQ closed");
         }
 
         // Keep the static frame separate from the live rows. Clearing the whole analyzer view every
@@ -96,5 +96,5 @@ impl View for Ism {
         }
     }
 
-    fn hints(self, _: &App) -> Hints { Hints::new(&[("◀▶", "Frequency"), ("BACK", "Exit")]) }
+    fn hints(self, _: &App) -> Hints { Hints::new(&[(w::LEFT, "Down"), (w::RIGHT, "Up"), ("BACK", "Exit")]) }
 }
