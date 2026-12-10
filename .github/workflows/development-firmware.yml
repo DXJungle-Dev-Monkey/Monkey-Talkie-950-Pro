@@ -15,14 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: Inspect Ferrite 0.9.12 merge conflicts
-        run: |
-          git remote add ferrite-upstream https://github.com/FerriteFW/ferrite.git
-          git fetch --no-tags ferrite-upstream refs/tags/v0.9.12:refs/tags/upstream-v0.9.12
-          git merge-tree --write-tree --name-only HEAD refs/tags/upstream-v0.9.12 > merge-check.txt || true
-          cat merge-check.txt
       - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
