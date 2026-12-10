@@ -29,6 +29,10 @@ jobs:
           git add -u
           git show refs/tags/upstream-v0.9.12:crates/ferrite-core/src/hangmark.rs > crates/ferrite-core/src/hangmark.rs
           git add crates/ferrite-core/src/hangmark.rs
+          git show refs/tags/upstream-v0.9.12:firmware/src/restart.rs > firmware/src/restart.rs
+          git add firmware/src/restart.rs
+          git show refs/tags/upstream-v0.9.12:firmware/src/tasks/aprs.rs > firmware/src/tasks/aprs.rs
+          git add firmware/src/tasks/aprs.rs
           if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
             echo "Unresolved merge conflicts remain"
             git diff --name-only --diff-filter=U
