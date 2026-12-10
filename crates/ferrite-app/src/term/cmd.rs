@@ -1602,6 +1602,7 @@ pub fn writes(line: &[u8]) -> bool {
     let shows = shows || same(c, b"meter") && rest == 0; // TERM-44: `meter` alone shows the bins
     let shows = shows || same(c, b"lcd") && rest == 0; // TERM-40, TERM-41: `lcd` and `bk save` alone show
     let shows = shows || same(c, b"sat") && rest == 0; // SAT-3: `sat` alone lists the satellites
+    let shows = shows || same(c, b"ism"); // bounded RAM-only analyzer diagnostics
     !(reads || shows)
 }
 
@@ -1635,6 +1636,7 @@ enum C {
     #[cfg(feature = "bench")]
     Acars,
     Flex,
+    Ism,
 }
 
 /// The commands by name (TERM-12): one table, looked up once; the arguments are each command's.
@@ -1656,6 +1658,7 @@ const CMDS: &[(&str, C)] = &[
     ("dump", C::Dump),
     ("gps", C::Gps),
     ("flex", C::Flex),
+    ("ism", C::Ism),
     #[cfg(feature = "bench")]
     ("mem", C::Mem(false)),
     #[cfg(feature = "bench")]
@@ -1704,6 +1707,7 @@ pub fn run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, line: &[u8], lo
         if !loading {
             match t.next() {
                 Ok(Some(Tok::Word(w))) if same(w, b"flex") => return flex_diag(&mut t).map_err(|_| t.e),
+                Ok(Some(Tok::Word(w))) if same(w, b"ism") => return ism_diag(&mut t).map_err(|_| t.e),
                 Ok(_) => {}
                 Err(No) => return Err(t.e),
             }
@@ -1755,6 +1759,7 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
         C::Dump => Ok(Done::Dump),
         C::Gps => gps(t),
         C::Flex => flex_diag(t),
+        C::Ism => ism_diag(t),
         #[cfg(feature = "bench")]
         C::Mem(words) => mem(t, words),
         #[cfg(feature = "bench")]
@@ -1834,6 +1839,30 @@ fn flex_diag(t: &mut Toks) -> Result<Done, No> {
         }
         _ => Err(t.say_t(USAGE)),
     }
+}
+
+/// Bounded, read-only ISM diagnostics. Raw output is capped at six pairs per Console request.
+fn ism_diag(t: &mut Toks) -> Result<Done, No> {
+    const USAGE: Txt = txt!("ism [stats|raw]");
+    let mode = match t.next()? {
+        None => &b"stats"[..],
+        Some(Tok::Word(w)) if same(w, b"stats") => &b"stats"[..],
+        Some(Tok::Word(w)) if same(w, b"raw") => &b"raw"[..],
+        _ => return Err(t.say_t(USAGE)),
+    };
+    if t.next()?.is_some() { return Err(t.say_t(USAGE)); }
+    let mut out = Msg::new();
+    if same(mode, b"raw") {
+        let mut pairs = [ferrite_core::ism::Pulse::default(); ferrite_core::ism::RAW_READ_MAX];
+        let n = ferrite_core::ism::raw_recent(&mut pairs);
+        out.push(b"RAW");
+        for p in &pairs[..n] { put!(out, " {}:{}", p.mark_us, p.space_us); }
+        if n == 0 { out.push(b" none"); }
+    } else {
+        let s = ferrite_core::ism::stats();
+        put!(out, "ISM S{} P{} E{} W{} O{} C{} M{}us", s.samples.min(99_999), s.pulses.min(99_999), s.transitions.min(99_999), s.raw_overwrites.min(99_999), s.adc_overruns.min(99_999), s.clipped.min(99_999), s.last_mark_us);
+    }
+    Ok(Done::Said(out))
 }
 
 fn flex_hex(out: &mut Msg, value: u32) {

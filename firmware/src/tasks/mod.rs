@@ -7,6 +7,7 @@ pub mod decode;
 pub mod dsp;
 pub mod gps;
 pub mod input;
+pub mod ism;
 pub mod link;
 pub mod radio;
 pub mod restore;

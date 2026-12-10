@@ -67,6 +67,7 @@ pub mod help;
 pub mod hf;
 pub mod home;
 pub mod info;
+pub mod ism;
 pub mod keytest;
 pub mod layouts;
 pub mod link;
@@ -186,6 +187,8 @@ pub enum Screen {
     Sstv(sstv::Sstv),
     /// ACARS messages (chapter 27b, on trial).
     Acars(acars::Acars),
+    /// Experimental ISM signal analyzer.
+    Ism(ism::Ism),
 }
 
 /// Runs `$e` with `$s` bound to the screen's state: the one place that lists every variant.
@@ -249,6 +252,7 @@ macro_rules! each {
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,
+            Screen::Ism($s) => $e,
         }
     };
 }

@@ -208,6 +208,8 @@ pub enum RadioCmd {
     /// the other chip asleep; watch, scans and the other decoders paused. Again with another frequency retunes; 0
     /// leaves, and everything resumes.
     AcarsRx(Freq10),
+    /// Experimental ISM monitor: receive only on one chip, using the existing narrow AM audio path.
+    IsmRx(Freq10),
 }
 
 /// [`RadioCmd::SatRx`]: satellite mode on with nothing tuned (no pass open yet).
@@ -317,6 +319,8 @@ pub enum DspCmd {
     /// ACARS-11: the ACARS screen is open and the Radio task tuned for it: the decoder slot is the ACARS
     /// receiver's, the capture runs (the other decoders wait).
     Acars(bool),
+    /// Experimental ISM audio-envelope monitor; capture runs while its screen is open.
+    Ism(bool),
 }
 
 /// PWR-26.9: how long the AFSK capture runs on after the APRS slot's squelch closes (the frame's last flags).
@@ -875,6 +879,8 @@ pub enum ModeLive {
     /// ACARS (ACARS-11): the frequency the VHF chip listens on (0: none can: no VHF chip, or keyed), its level (dBm)
     /// and squelch.
     Acars { freq: Freq10, rssi: i16, open: bool },
+    /// Experimental ISM signal analyzer.
+    Ism { freq: Freq10, rssi: i16, open: bool },
 }
 
 /// The SI4732's receive settings from the UI (BCR-32, HF-35; decision 292), packed to keep [`RadioCmd`] small.

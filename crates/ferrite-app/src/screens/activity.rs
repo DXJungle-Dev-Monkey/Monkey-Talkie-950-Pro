@@ -26,6 +26,8 @@ pub enum Mode {
     Sat,
     /// ACARS (ACARS-11): the VHF chip on the chosen frequency, for the decoder.
     Acars,
+    /// Experimental ISM analyzer (receive only).
+    Ism,
 }
 
 /// One remembered hit: what (a frequency, or a tone word), when it was last heard and when that stop began
@@ -298,6 +300,8 @@ impl App {
                 // ACARS-11: receive only; not in Low Power Mode (PWR-24.4: the capture runs throughout)
                 Screen::Acars(_) if self.low_power() => continue,
                 Screen::Acars(_) => Mode::Acars,
+                Screen::Ism(_) if self.low_power() => continue,
+                Screen::Ism(_) => Mode::Ism,
                 Screen::Crossband(_) if self.radio.xb_on => Mode::Xb,
                 _ => continue,
             });
@@ -320,6 +324,7 @@ impl App {
             Mode::Counter => Some("counter"),
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
+            Mode::Ism => Some("ISM analyzer"),
             _ => None,
         };
         name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
@@ -455,6 +460,10 @@ impl App {
                     self.out.push(RadioCmd::AcarsRx(f));
                 }
             }
+            Mode::Ism => {
+                let f = match self.screen { Screen::Ism(s) => s.freq, _ => ferrite_core::freq::mhz(433) + 92_000 };
+                self.out.push(RadioCmd::IsmRx(f));
+            }
             Mode::Xb => {
                 super::xb::send_start(self);
                 self.radio.xb_log = Some(super::xb::XbLog { on: true, by: self.radio.xb_by, why: 0 }); // XB-20.6
@@ -494,6 +503,7 @@ impl App {
                 self.radio.acars_own_f = 0; // ACARS-3.2: read again next time
                 self.out.push(RadioCmd::AcarsRx(0));
             }
+            Mode::Ism => self.out.push(RadioCmd::IsmRx(0)),
             Mode::Xb => {
                 self.out.push(RadioCmd::Crossband(None));
                 if self.radio.xb_by & super::xb::LISTEN != 0 {

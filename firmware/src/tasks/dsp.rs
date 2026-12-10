@@ -461,6 +461,8 @@ pub async fn task() {
     let (mut aprs, mut running) = (DecoderKind::Off, DecoderKind::Off);
     // SSTV-1, ACARS-11: the SSTV or ACARS screen has the slot while it's open
     let (mut sstv, mut acars) = (false, false);
+    let mut ism = false;
+    let mut ism_analyzer = ferrite_core::ism::Analyzer::new();
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
     // µ-law, 2 or 3 the bench's raw stream, LINK-13.9). LINK-13.8: the listening stream's gain is its own, ahead of its
     // coder only (the decoders take the samples as they are).
@@ -488,10 +490,11 @@ pub async fn task() {
         let test = core::future::pending::<Option<core::convert::Infallible>>();
         match select4(DSP.receive(), audio::ADC_HALF.wait(), select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Ism(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
+                    DspCmd::Ism(on) => ism = on,
                     DspCmd::Decoder(k) => aprs = k,
                     DspCmd::Audio(mode) => {
                         if mode != listen {
@@ -518,7 +521,7 @@ pub async fn task() {
                     }
                     _ => {}
                 }
-                let kind = aprs; // DEC-18: AFSK or nothing (DEC-23: the pager is the Radio task's, on the chip's modem)
+                let kind = if ism { DecoderKind::Off } else { aprs }; // ISM owns the capture while its analyzer is open
                 // SSTV-1: SSTV's decoder in the slot while its screen is open; the others back after
                 // (`running` says Off meanwhile, so the decoder wanted is made again when SSTV lets go)
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
@@ -533,7 +536,7 @@ pub async fn task() {
                     slot.set(Claim::None, kind);
                 }
                 // PWR-26.9: AFSK only while the APRS slot's squelch is open, and its tail; the pager decoder always
-                let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on;
+                let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on || ism;
                 if want && !capturing {
                     clock::for_audio().await; // PWR-26.4: the speed first, never under a running capture
                     adc::init();
@@ -560,6 +563,9 @@ pub async fn task() {
                 let adc_late = audio::ADC_LATE.load(Relaxed);
                 let audio_overruns = adc_late.wrapping_sub(adc_late_seen);
                 adc_late_seen = adc_late;
+                if ism && audio_overruns != 0 {
+                    ferrite_core::ism::note_adc_overruns(audio_overruns);
+                }
                 if slot.is_pager() && audio_overruns != 0 {
                     ferrite_core::flexdiag::note_audio_overruns(audio_overruns);
                 }
@@ -593,6 +599,7 @@ pub async fn task() {
                 let mut clips = 0;
                 for s in &audio::ADC_BUF[base..base + BLOCK_IN] {
                     let s = s.load(Relaxed);
+                    if ism { ism_analyzer.push_sample(s); }
                     clips += ferrite_core::rxlevel::at_rail(s) as u32; // TERM-32.1
                     dec.push(s, |x| {
                         if n < BLOCK_OUT {

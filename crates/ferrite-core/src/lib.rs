@@ -15,6 +15,8 @@ pub mod acarsrx;
 pub mod acc;
 pub mod airlines;
 pub mod hangmark;
+/// Experimental, RAM-only ISM pulse capture and fixed-code decoder.
+pub mod ism;
 pub mod audio;
 pub mod audioout;
 pub mod battery;

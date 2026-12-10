@@ -102,7 +102,7 @@ impl Radio {
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        if self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
+        if self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.ism.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
             self.pager_park(); // DEC-23.1: the modem off while another mode has the chips
         }
         if self.hf.is_some() {
@@ -138,6 +138,10 @@ impl Radio {
         if self.acars.is_some() {
             crate::restart::mark_radio(ferrite_core::hangmark::radio::ACARS);
             return self.acars_tick().await;
+        }
+        if self.ism.is_some() {
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::ACARS);
+            return self.ism_tick().await;
         }
         // The crossband repeater owns both chips while it runs (XB-13: no watch, scan or Battery Save); local PTT
         // holds it (XB-14), and that transmission runs as any other.
