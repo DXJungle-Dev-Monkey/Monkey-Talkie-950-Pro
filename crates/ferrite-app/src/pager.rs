@@ -254,6 +254,17 @@ mod tests {
     }
 
     #[test]
+    fn p2000_selects_flex_and_aprs_selects_afsk() {
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        t.app.set_pager_mode(2);
+        assert_eq!(t.app.decoder_kind(), ferrite_core::msg::DecoderKind::Flex);
+        t.app.set_pager_mode(0);
+        assert_eq!(t.app.decoder_kind(), ferrite_core::msg::DecoderKind::Off);
+        t.app.set_aprs_select(2);
+        assert_eq!(t.app.decoder_kind(), ferrite_core::msg::DecoderKind::Afsk);
+    }
+
+    #[test]
     fn capcode_filter_and_the_record() {
         let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
         t.app.set.pocsag_on = true;
