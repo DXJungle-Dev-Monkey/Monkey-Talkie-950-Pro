@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -15,66 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: Integrate Ferrite 0.9.12 on ISM test branch
-        if: github.ref == 'refs/heads/codex/ism-decoder-test-1.0.3'
-        run: |
-          git remote add ferrite-upstream https://github.com/FerriteFW/ferrite.git
-          git fetch --no-tags ferrite-upstream refs/tags/v0.9.12:refs/tags/upstream-v0.9.12
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git merge --no-commit --no-ff -X ours refs/tags/upstream-v0.9.12 || true
-          git checkout --ours -- .
-          git add -u
-          git show refs/tags/upstream-v0.9.12:crates/ferrite-core/src/hangmark.rs > crates/ferrite-core/src/hangmark.rs
-          git add crates/ferrite-core/src/hangmark.rs
-          git show refs/tags/upstream-v0.9.12:firmware/src/restart.rs > firmware/src/restart.rs
-          git add firmware/src/restart.rs
-          git show refs/tags/upstream-v0.9.12:firmware/src/tasks/aprs.rs > firmware/src/tasks/aprs.rs
-          git add firmware/src/tasks/aprs.rs
-          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
-            echo "Unresolved merge conflicts remain"
-            git diff --name-only --diff-filter=U
-            exit 1
-          fi
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("Cargo.toml")
-          s = p.read_text()
-          s, n = re.subn(r'(\[workspace\.package\][\s\S]*?^version\s*=\s*)"0\.9\.11"', r'\g<1>"0.9.12"', s, count=1, flags=re.M)
-          if n != 1:
-              raise SystemExit("Could not update Ferrite base version to 0.9.12")
-          p.write_text(s)
-          p = Path("crates/ferrite-app/src/screens/nav.rs")
-          s = p.read_text()
-          s, all_n = re.subn(r'pub const ALL: \[Dest; 73\]', 'pub const ALL: [Dest; 74]', s, count=1)
-          s, menu_n = re.subn(r'pub const MENU0: \[\(&\[u8\], Dest\); 60\]', 'pub const MENU0: [(&[u8], Dest); 62]', s, count=1)
-          if (all_n, menu_n) != (1, 1):
-              raise SystemExit(f"Could not reconcile Ferrite menu sizes: ALL={all_n}, MENU0={menu_n}")
-          p.write_text(s)
-          p = Path("crates/ferrite-app/src/persist.rs")
-          s = p.read_text()
-          old = "air_freq, p2000_mode, p2000_freq, p2000_cap });"
-          new = "air_freq, p2000_mode, p2000_freq, p2000_cap, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off, tx_hpf, preemph, rx_hpf, deemph });"
-          if old not in s:
-              raise SystemExit("Could not combine Ferrite 0.9.12 and P2000 persisted settings")
-          s = s.replace(old, new, 1)
-          marker = "/// The format of "
-          consts = "/// TONE-21 and SND-15 settings appended by Ferrite 0.9.12.\n#[cfg(test)]\npub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;\n#[cfg(test)]\npub(crate) const KEYS_DIM_AF_BYTES: usize = 7;\n\n"
-          if marker not in s:
-              raise SystemExit("Could not add settings compatibility constants")
-          s = s.replace(marker, consts + marker, 1)
-          p.write_text(s)
-          PY
-          cargo generate-lockfile
-          grep -q 'P2000 FLEX' crates/ferrite-app/src/settings.rs
-          grep -q 'pub fn audio_filters' crates/ferrite-app/src/settings.rs
-          grep -q 'pub fn ui_step' crates/ferrite-core/src/hangmark.rs
-          git add Cargo.toml Cargo.lock
-          git commit -m "Merge Ferrite 0.9.12 into ISM/P2000 test [skip ci]"
-          echo "FERRITE_MERGE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
@@ -119,9 +59,6 @@ jobs:
           path: target/out/
           if-no-files-found: error
           retention-days: 30
-      - name: Push merged test branch
-        if: success() && github.ref == 'refs/heads/codex/ism-decoder-test-1.0.3' && env.FERRITE_MERGE_COMMIT != ''
-        run: git push origin "$FERRITE_MERGE_COMMIT:refs/heads/codex/ism-decoder-test-1.0.3"
       - name: Keep the workflow red if software tests failed
         if: steps.software_tests.outcome == 'failure'
         run: |
