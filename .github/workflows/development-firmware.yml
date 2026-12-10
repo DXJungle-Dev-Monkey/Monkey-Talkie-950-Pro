@@ -27,7 +27,7 @@ jobs:
           git merge --no-commit --no-ff -X ours refs/tags/upstream-v0.9.12 || true
           git checkout --ours -- .
           git add -u
-          git checkout --theirs -- crates/ferrite-core/src/hangmark.rs
+          git show refs/tags/upstream-v0.9.12:crates/ferrite-core/src/hangmark.rs > crates/ferrite-core/src/hangmark.rs
           git add crates/ferrite-core/src/hangmark.rs
           if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
             echo "Unresolved merge conflicts remain"
@@ -54,6 +54,7 @@ jobs:
           cargo generate-lockfile
           grep -q 'P2000 FLEX' crates/ferrite-app/src/settings.rs
           grep -q 'pub fn audio_filters' crates/ferrite-app/src/settings.rs
+          grep -q 'pub fn ui_step' crates/ferrite-core/src/hangmark.rs
           git add Cargo.toml Cargo.lock
           git commit -m "Merge Ferrite 0.9.12 into ISM/P2000 test [skip ci]"
           echo "FERRITE_MERGE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
