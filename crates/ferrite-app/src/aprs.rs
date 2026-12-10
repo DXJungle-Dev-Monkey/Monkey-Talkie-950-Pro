@@ -636,6 +636,18 @@ impl App {
         (self.aprs_on() || self.kiss_on() || self.aprs_flag_decode()) && !crate::screens::hf::in_hf(self)
     }
 
+    /// Decoder in the shared DSP slot: FLEX while P2000 holds C, otherwise APRS AFSK when requested.
+    pub fn decoder_kind(&self) -> ferrite_core::msg::DecoderKind {
+        use ferrite_core::msg::DecoderKind;
+        if self.pager_on() && self.set.p2000_mode && !crate::screens::hf::in_hf(self) {
+            DecoderKind::Flex
+        } else if self.aprs_decoding() {
+            DecoderKind::Afsk
+        } else {
+            DecoderKind::Off
+        }
+    }
+
     /// Automatic beacons are on (0 5 6 1 timed or smart; APRS-24), and only with 0 5 3 on On or Tracker: 0 5 3 is
     /// the master switch, so beacons never hold C or go out with it Off (APRS-29.1, decision 439; Alex: "if aprs is
     /// off dont beacon", ferrite#101). Manual ("Beacon now" only) doesn't count.
