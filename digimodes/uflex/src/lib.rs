@@ -743,7 +743,7 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
             at -= 1;
         }
         if weak_count < weakest.len() {
-            weakest[at] = bit;
+            weakest[at] = bit as u8;
             weak_count += 1;
         } else if quality(weakest[weakest.len() - 1]) > q {
             weakest[at] = bit;
