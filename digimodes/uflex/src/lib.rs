@@ -743,7 +743,7 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
             at -= 1;
         }
         if weak_count < weakest.len() {
-            weakest[at] = bit as u8;
+            weakest[at] = bit;
             weak_count += 1;
         } else if quality(weakest[weakest.len() - 1]) > q {
             weakest[at] = bit;
@@ -799,7 +799,7 @@ fn for_each_soft_candidate(
             weakest[at] = bit as u8;
             weak_count += 1;
         } else if quality(weakest[weakest.len() - 1] as usize) > q {
-            weakest[at] = bit;
+            weakest[at] = bit as u8;
         }
     }
 
