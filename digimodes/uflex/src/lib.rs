@@ -87,6 +87,7 @@ enum State { Hunt, Fiw, Sync2, Data }
 struct Frame {
     state: State,
     count: u16,
+    sync2_count: u16,
     inverted: bool,
     fiw: u32,
     words: [u32; WORDS],
@@ -267,13 +268,14 @@ impl Reassembler {
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, sync2_shift: 0, sync2_c_pos: 0, sync2_c_errors: u8::MAX, sync2_c_found: false, sync2_cinv_pos: 0, sync2_cinv_found: false, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, decode_available: 0, finalize_pending: false, prepared: false }
+        Self { state: State::Hunt, count: 0, sync2_count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, sync2_shift: 0, sync2_c_pos: 0, sync2_c_errors: u8::MAX, sync2_c_found: false, sync2_cinv_pos: 0, sync2_cinv_found: false, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, decode_available: 0, finalize_pending: false, prepared: false }
     }
 
     unsafe fn init_in(dst: *mut Self) {
         unsafe {
             core::ptr::addr_of_mut!((*dst).state).write(State::Hunt);
             core::ptr::addr_of_mut!((*dst).count).write(0);
+            core::ptr::addr_of_mut!((*dst).sync2_count).write(0);
             core::ptr::addr_of_mut!((*dst).inverted).write(false);
             core::ptr::addr_of_mut!((*dst).fiw).write(0);
             core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).words).cast::<u32>(), 0, WORDS);
@@ -309,6 +311,7 @@ impl Frame {
     }
 
     fn reset_sync2(&mut self) {
+        self.sync2_count = 0;
         self.sync2_shift = 0;
         self.sync2_c_pos = 0;
         self.sync2_c_errors = u8::MAX;
@@ -319,6 +322,7 @@ impl Frame {
 
     fn enter_data(&mut self) {
         self.state = State::Data;
+        self.count = 0;
         self.data_bit = 0;
         self.words.fill(0);
         self.confidence.fill(0xFF);
@@ -357,22 +361,22 @@ impl Frame {
                 }
             }
             State::Sync2 => {
-                self.count += 1;
+                self.sync2_count += 1;
                 self.sync2_shift = (self.sync2_shift << 1) | high as u16;
                 let ce = (self.sync2_shift ^ SYNC2_C).count_ones() as u8;
                 let ie = (self.sync2_shift ^ SYNC2_C_INV).count_ones() as u8;
-                if self.count >= 16 {
-                    if self.count <= SYNC2_HALF + 2 && ce <= 2 && ce < self.sync2_c_errors {
-                        self.sync2_c_found = true; self.sync2_c_pos = self.count; self.sync2_c_errors = ce;
+                if self.sync2_count >= 16 {
+                    if self.sync2_count <= SYNC2_HALF + 2 && ce <= 2 && ce < self.sync2_c_errors {
+                        self.sync2_c_found = true; self.sync2_c_pos = self.sync2_count; self.sync2_c_errors = ce;
                     }
-                    if self.count > SYNC2_HALF && ie <= 2
-                        && (!self.sync2_c_found || self.count.abs_diff(self.sync2_c_pos + SYNC2_HALF) <= 2)
+                    if self.sync2_count > SYNC2_HALF && ie <= 2
+                        && (!self.sync2_c_found || self.sync2_count.abs_diff(self.sync2_c_pos + SYNC2_HALF) <= 2)
                     {
                         self.sync2_cinv_found = true;
-                        self.sync2_cinv_pos = self.count;
+                        self.sync2_cinv_pos = self.sync2_count;
                     }
                 }
-                if self.count == SYNC2_SYMBOLS as u16 - 1 {
+                if self.sync2_count == SYNC2_SYMBOLS as u16 - 1 {
                     let paired = self.sync2_c_found && self.sync2_cinv_found
                         && self.sync2_cinv_pos.checked_sub(self.sync2_c_pos) == Some(SYNC2_HALF)
                         && self.sync2_cinv_pos == SYNC2_SYMBOLS as u16 - 1;
@@ -384,19 +388,19 @@ impl Frame {
                         self.enter_data();
                     }
                 }
-                if self.count == SYNC2_SYMBOLS as u16 && matches!(self.state, State::Sync2) {
+                if self.sync2_count == SYNC2_SYMBOLS as u16 && matches!(self.state, State::Sync2) {
                     self.enter_data();
                 }
             }
             State::Data => {
-                if self.sync2_c_found && !self.sync2_cinv_found && self.count < SYNC2_SYMBOLS as u16 + 2 {
-                    self.count += 1;
+                if self.sync2_c_found && !self.sync2_cinv_found && self.sync2_count < SYNC2_SYMBOLS as u16 + 2 {
+                    self.sync2_count += 1;
                     self.sync2_shift = (self.sync2_shift << 1) | high as u16;
                     let errors = (self.sync2_shift ^ SYNC2_C_INV).count_ones() as u8;
-                    if self.count >= 16 && errors <= 2 {
+                    if self.sync2_count >= 16 && errors <= 2 {
                         if debug { stats.sync2_late = stats.sync2_late.saturating_add(1); }
                         self.sync2_cinv_found = true;
-                        self.sync2_cinv_pos = self.count;
+                        self.sync2_cinv_pos = self.sync2_count;
                         self.enter_data();
                         return false;
                     }
