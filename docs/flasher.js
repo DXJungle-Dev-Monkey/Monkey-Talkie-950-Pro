@@ -60,22 +60,6 @@ function usableRelease(r) {
   return isStableMonkeyRelease(r) && Array.isArray(r.assets) && r.assets.some((a) => a.name === "release-metadata.json");
 }
 
-function usableTestBuild(candidate) {
-  const meta = candidate?.metadata;
-  const asset = candidate?.firmware;
-  const digest = String(asset?.digest || "").replace(/^sha256:/i, "").toLowerCase();
-  return candidate?.kind === "test" &&
-    meta?.format === METADATA_FORMAT &&
-    /^\d+\.\d+\.\d+$/.test(meta?.monkey_talkie_version || "") &&
-    /^\d+\.\d+\.\d+$/.test(meta?.ferrite_base_version || "") &&
-    /^[0-9a-f]{40}$/i.test(meta?.commit || "") &&
-    meta?.firmware?.signed === false &&
-    asset?.name === meta?.firmware?.file &&
-    /^[0-9a-f]{64}$/.test(meta?.firmware?.sha256 || "") &&
-    digest === meta.firmware.sha256.toLowerCase() &&
-    typeof asset?.url === "string";
-}
-
 async function loadReleases() {
   pill(ui.releaseState, "Checking GitHub…");
   ui.releaseSelect.disabled = true;
@@ -104,28 +88,14 @@ async function loadReleases() {
     }
     if (!stableRows.length) throw new Error("No verified stable Monkey Talkie release is available.");
 
-    let testBuild = null;
-    const testResponse = await fetch("./releases/test-build.json", { cache: "no-store" });
-    if (testResponse.ok) {
-      const candidate = await testResponse.json();
-      if (usableTestBuild(candidate)) testBuild = candidate;
-      else console.warn("The packaged test build catalogue is invalid; ignoring it.");
-    } else if (testResponse.status !== 404) {
-      throw new Error(`Test build catalogue lookup failed (${testResponse.status}).`);
-    }
-
-    releaseRows = [...(testBuild ? [testBuild] : []), ...stableRows].map((r) => ({
-      ...r,
-      key: `${r.kind === "test" ? "test" : "stable"}:${r.tag_name}`,
-    }));
+    releaseRows = stableRows.map((r) => ({ ...r, key: `stable:${r.tag_name}` }));
     ui.releaseSelect.replaceChildren();
     releaseRows.forEach((r) => {
       const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "—";
-      const label = r.kind === "test" ? `TESTBUILD · ${r.name} · ${date}` : `${r.name || r.tag_name} · ${date}`;
-      ui.releaseSelect.add(new Option(label, r.key));
+      ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · ${date}`, r.key));
     });
     ui.releaseSelect.disabled = false;
-    pill(ui.releaseState, testBuild ? "Test + stable builds ready" : "Stable releases ready", "ok");
+    pill(ui.releaseState, "Stable releases ready", "ok");
     await chooseRelease(releaseRows[0].key);
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
@@ -135,10 +105,6 @@ async function loadReleases() {
 }
 
 async function getVerifiedMetadata(release) {
-  if (release?.kind === "test") {
-    if (!usableTestBuild(release)) throw new Error("This test build is incomplete or its metadata does not match.");
-    return { meta: release.metadata, firmwareAsset: release.firmware };
-  }
   if (!usableRelease(release)) throw new Error("This is not a published stable Monkey Talkie release.");
   const { metadata: meta, firmware: firmwareAsset } = release;
   validateReleaseMetadata(release, meta, { name: firmwareAsset?.name, digest: firmwareAsset?.digest });
@@ -152,17 +118,14 @@ async function chooseRelease(key) {
   updateFlashButton();
   if (!selectedRelease) return;
   try {
-    const isTest = selectedRelease.kind === "test";
-    setStatus(ui.firmwareMessage, isTest ? "Verifying the unsigned test build metadata…" : "Verifying the published release metadata…");
+    setStatus(ui.firmwareMessage, "Verifying the published release metadata…");
     const { meta, firmwareAsset } = await getVerifiedMetadata(selectedRelease);
-    ui.monkey.textContent = `v${meta.monkey_talkie_version}${isTest ? " · TEST" : ""}`;
+    ui.monkey.textContent = `v${meta.monkey_talkie_version}`;
     ui.ferrite.textContent = `v${meta.ferrite_base_version}`;
     ui.date.textContent = selectedRelease.published_at ? new Date(selectedRelease.published_at).toLocaleString() : "—";
     ui.sha.textContent = meta.firmware.sha256;
     ui.notes.textContent = selectedRelease.body || "No release notes were provided.";
-    setStatus(ui.firmwareMessage, isTest
-      ? "Test build metadata verified. It is unsigned; SHA-256 and FFW checks run before flashing."
-      : "Release metadata verified. Download and firmware checks will run before flashing.", "ok");
+    setStatus(ui.firmwareMessage, "Release metadata verified. Download and firmware checks will run before flashing.", "ok");
     selectedFirmware = { source: "release", meta, asset: firmwareAsset, release: selectedRelease };
   } catch (e) {
     ui.monkey.textContent = ui.ferrite.textContent = ui.date.textContent = ui.sha.textContent = "—";

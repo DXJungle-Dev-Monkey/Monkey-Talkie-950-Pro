@@ -7,13 +7,11 @@ on:
       - "docs/**"
       - "tools/prepare_pages_release.py"
       - "release/ferrite-console-core-rev.txt"
-      - "release/webflash-testbuild.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
   pages: write
   id-token: write
 
@@ -59,28 +57,9 @@ jobs:
           cp src/core-wasm/core.js src/core-wasm/core_bg.wasm "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/"
           cp LICENSE.md "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/Ferrite-Console-LICENSE.md"
           printf '%s\n' "$revision" > "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/SOURCE-COMMIT.txt"
-      - name: Read the pinned test build artifact reference
-        id: pinned-test-build
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          from pathlib import Path
-          config = json.loads(Path("release/webflash-testbuild.json").read_text())
-          print(f"run_id={config['run_id']}")
-          print(f"name=monkey-talkie-dev-{config['commit']}")
-          PY
-      - name: Download the pinned test build artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ steps.pinned-test-build.outputs.name }}
-          path: ${{ runner.temp }}/pinned-test-build
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.pinned-test-build.outputs.run_id }}
-      - name: Package two verified stable releases and the pinned test build for same-origin download
+      - name: Package verified stable releases for same-origin download
         env:
           GH_TOKEN: ${{ github.token }}
-          PINNED_TEST_BUILD_DIR: ${{ runner.temp }}/pinned-test-build
         run: python3 tools/prepare_pages_release.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

@@ -1,9 +1,0 @@
-{
-  "artifact_id": 16292342058,
-  "run_id": 48317708804,
-  "commit": "b10ecaf7731677a2bd89215993693e64fd999ac9",
-  "firmware": {
-    "file": "MonkeyTalkie950Pro-dev-b10ecaf-Ferrite-v0.9.11.ffw",
-    "sha256": "9c35493579b257201a5e4efdea6e0b74517e1f8f919e65f5828c78b6ef07a226"
-  }
-}

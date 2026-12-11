@@ -1,22 +1,16 @@
 #!/usr/bin/env python3
-"""Package the latest two stable FFW releases and the pinned test build for GitHub Pages."""
+"""Package the latest two stable FFW releases for GitHub Pages."""
 
 import hashlib
-import io
 import json
-import os
 import re
-import urllib.error
 import urllib.request
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "releases"
-TEST_CONFIG = ROOT / "release" / "webflash-testbuild.json"
 OWNER_REPO = "DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro"
 RELEASES_API = f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page=100"
-ARTIFACT_API = f"https://api.github.com/repos/{OWNER_REPO}/actions/artifacts"
 TAG = re.compile(r"^monkey-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 FORMAT = "dxjungle-monkey-talkie-release-1"
 
@@ -94,65 +88,6 @@ def package_stable(release):
     }
 
 
-def package_test_build():
-    if not TEST_CONFIG.exists():
-        return None
-    config = json.loads(TEST_CONFIG.read_text(encoding="utf-8"))
-    artifact_id = config.get("artifact_id")
-    if not isinstance(artifact_id, int):
-        raise SystemExit("The pinned test build has no Actions artifact ID.")
-    firmware_name = config["firmware"]["file"]
-    local_artifact_dir = os.environ.get("PINNED_TEST_BUILD_DIR")
-    if local_artifact_dir:
-        try:
-            firmware_bytes = (Path(local_artifact_dir) / firmware_name).read_bytes()
-            metadata_bytes = (Path(local_artifact_dir) / "development-metadata.json").read_bytes()
-        except OSError as error:
-            raise SystemExit(f"The downloaded pinned test build artifact is incomplete: {error}")
-    else:
-        url = f"{ARTIFACT_API}/{artifact_id}/zip"
-        try:
-            archive = get_bytes(url)
-        except urllib.error.HTTPError as error:
-            if error.code in (404, 410):
-                print(f"Test build artifact {artifact_id} has expired; publishing stable releases only.")
-                return None
-            raise
-
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-                firmware_bytes = bundle.read(firmware_name)
-                metadata_bytes = bundle.read("development-metadata.json")
-        except (KeyError, zipfile.BadZipFile) as error:
-            raise SystemExit(f"The pinned test build artifact is incomplete: {error}")
-
-    metadata = json.loads(metadata_bytes)
-    if metadata.get("format") != FORMAT:
-        raise SystemExit("The test build metadata has an unknown format.")
-    if metadata.get("commit") != config.get("commit"):
-        raise SystemExit("The test build artifact commit does not match the pinned commit.")
-    if metadata.get("firmware", {}).get("file") != firmware_name:
-        raise SystemExit("The test build firmware filename does not match its metadata.")
-    firmware_digest = digest_matches(metadata.get("firmware", {}).get("sha256"), firmware_bytes, "Test build firmware")
-    if firmware_digest != config.get("firmware", {}).get("sha256", "").lower():
-        raise SystemExit("The test build artifact does not match its pinned SHA-256.")
-
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / firmware_name).write_bytes(firmware_bytes)
-    return {
-        "kind": "test",
-        "tag_name": f"test-{metadata['commit'][:8]}",
-        "name": f"Monkey Talkie v{metadata['monkey_talkie_version']} · Ferrite v{metadata['ferrite_base_version']}",
-        "published_at": metadata.get("release_date_utc"),
-        "body": "Unsigned P2000 FLEX diagnostic test build. This is a test version, not a stable release.",
-        "metadata": metadata,
-        "firmware": {
-            "name": firmware_name,
-            "digest": f"sha256:{firmware_digest}",
-            "url": f"./releases/{firmware_name}",
-        },
-    }
-
 
 def main():
     releases = json.loads(get_bytes(RELEASES_API))
@@ -172,12 +107,7 @@ def main():
     }
     (OUT / "latest.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
 
-    test = package_test_build()
-    if test:
-        (OUT / "test-build.json").write_text(json.dumps(test, indent=2) + "\n", encoding="utf-8")
-        print(f"Packaged test build {test['tag_name']} for Pages.")
-    else:
-        (OUT / "test-build.json").unlink(missing_ok=True)
+    (OUT / "test-build.json").unlink(missing_ok=True)
     print(f"Packaged {len(stable_rows)} stable Monkey Talkie releases for Pages.")
 
 

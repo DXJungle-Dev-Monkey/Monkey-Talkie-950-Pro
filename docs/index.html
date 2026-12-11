@@ -23,8 +23,8 @@
     </section>
 
     <section class="panel" aria-labelledby="firmware-title">
-      <div class="panel-heading"><div><p class="eyebrow">Test build + stable releases</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
-      <label for="release-select">Test build, latest stable and previous stable releases</label>
+      <div class="panel-heading"><div><p class="eyebrow">Stable releases</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
+      <label for="release-select">Latest stable and previous stable releases</label>
       <select id="release-select" disabled><option>Loading…</option></select>
       <div class="version-grid">
         <div><span>Monkey Talkie</span><strong id="monkey-version">—</strong></div>
@@ -33,7 +33,7 @@
         <div><span>SHA-256</span><code id="firmware-sha">—</code></div>
       </div>
       <details><summary>Release notes</summary><div id="release-notes" class="release-notes muted">Choose a release to view its notes.</div></details>
-      <p id="firmware-message" class="status" aria-live="polite">The test build is selected by default. Published stable releases remain available, including the previous version.</p>
+      <p id="firmware-message" class="status" aria-live="polite">The latest stable release is selected by default. The previous stable release remains available.</p>
       <div class="row">
         <button id="refresh-releases" class="button secondary" type="button">Refresh releases</button>
         <label class="button secondary file-button">Choose local .ffw<input id="firmware-file" type="file" accept=".ffw,application/zip"></label>
@@ -55,7 +55,7 @@
       <div class="progress-wrap"><div id="progress-bar" role="progressbar" aria-label="Firmware update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span id="progress-text">Ready when a verified firmware and supported radio are selected.</span></div>
       <p id="flash-status" class="status" aria-live="polite">No firmware is being written.</p>
       <button id="flash-button" class="button primary flash" type="button" disabled>Flash selected firmware</button>
-      <p class="muted small">This update file is unsigned. Stable releases are matched against GitHub release metadata and SHA-256. Test builds are unsigned; check the displayed version and SHA-256 before installing.</p>
+      <p class="muted small">This update file is unsigned. Stable releases are matched against GitHub release metadata and SHA-256. Verify the displayed version and SHA-256 before installing.</p>
     </section>
 
     <section class="panel">
