@@ -90,7 +90,10 @@ impl App {
             Some(b) if self.radio.fm_on && !self.set.fm_monitor => ((1u8 << SLOTS) - 1) & !(1 << b),
             _ => 0,
         };
-        self.mute | monitor_off
+        // FLEX's raw discriminator stream must stay open for the decoder, but its 1600-baud data is not useful
+        // on the speaker. This is a derived mute bit, so turning P2000 off restores the user's prior slot state.
+        let flex_speaker_mute = ((self.pager_on() && self.set.p2000_mode) as u8) << crate::aprs::APRS_SLOT;
+        self.mute | monitor_off | flex_speaker_mute
     }
 
     /// [`App::radio_mute`] to the Radio task.

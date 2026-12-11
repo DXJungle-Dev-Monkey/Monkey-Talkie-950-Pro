@@ -134,6 +134,8 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
 pub const PAGER_SPEEDS: [&str; 3] = ["1200", "2400", "512"];
 pub const APRS_MODES: [&str; 5] = ["Off", "Tracker", "On", "KISS", "Pager"];
+/// 0 4 2 2: the separate pager decoders.
+pub const PAGER_MODES: [&str; 3] = ["Off", "POCSAG", "P2000 FLEX"];
 /// DEC-20: 0 5 3's values as Pager's toast names what it turned off.
 pub const APRS_WAS: [&str; 5] = ["", "Tracker", "APRS", "KISS", ""];
 /// 0 5 8's values (KISS-6.1): the KISS port, by `kiss_port`'s numbers (1 cable, 2 Bluetooth).
@@ -195,11 +197,14 @@ pub struct Settings {
     pub kiss_port: u8,
     /// 0 4 5 1 (US and Canada only).
     pub same: bool,
-    /// 0 4 2 (DEC-4, DEC-18): the pager decoder on or off, its frequency, and the one capcode it keeps (0: every
-    /// capcode).
+    /// 0 4 2 (DEC-4, DEC-18): the selected pager decoder, its frequency and capcode filter.
     pub pocsag_on: bool,
     pub pocsag_freq: Freq10,
     pub pocsag_cap: u32,
+    /// P2000 uses FLEX on the same receive path but has its own frequency and capcode filter.
+    pub p2000_mode: bool,
+    pub p2000_freq: Freq10,
+    pub p2000_cap: u32,
     /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, 2400 or 512).
     pub pocsag_fast: u8,
     /// 0 4 4 (DEC-7): a toast for each decoder hit (pages and the other decoders); off, they only go to the
@@ -598,6 +603,9 @@ impl Settings {
         pocsag_on: false,
         pocsag_freq: 43_998_750,
         pocsag_cap: 0,
+        p2000_mode: false,
+        p2000_freq: 16_965_000,
+        p2000_cap: 0,
         pocsag_fast: 0,
         popups: true,
         key_beep: true,

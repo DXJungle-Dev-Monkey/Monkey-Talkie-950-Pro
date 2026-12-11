@@ -42,14 +42,21 @@ pub enum Src {
     Selcall,
     /// Arriving at a waypoint (GPS-12): the waypoint's name, and "Arrived, N m" as the text.
     Gps,
+    /// FLEX pager message (P2000), distinct from POCSAG in the event log.
+    P2000,
 }
 
 impl Src {
     /// In the order the log stores them (a record's source byte): new sources go at the end.
-    pub const ALL: [Src; 8] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps];
+    pub const ALL: [Src; 9] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps, Src::P2000];
+
+    /// Whether this event is a pager page, regardless of protocol.
+    pub const fn is_pager(self) -> bool {
+        matches!(self, Src::Pocsag | Src::P2000)
+    }
 
     pub fn name(self) -> &'static str {
-        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS"][self as usize]
+        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "P2000"][self as usize]
     }
 }
 
@@ -59,7 +66,7 @@ impl Src {
 /// | Source | `id` | `x`, `y` | `name` | `text` |
 /// | --- | --- | --- | --- | --- |
 /// | APRS | | | from | the message |
-/// | Pager | capcode | baud, function | | the message |
+/// | Pager (POCSAG or P2000) | capcode | baud, function | | the message |
 /// | SAME | | | | the header (`ZCZC-WXR-SVR-...`) |
 /// | DSC | MMSI | category (0 routine, 1 safety, 2 urgency, 3 distress), | | nature or the call |
 /// | AIS | MMSI | course (degrees), speed (0.1 kn) | vessel | |

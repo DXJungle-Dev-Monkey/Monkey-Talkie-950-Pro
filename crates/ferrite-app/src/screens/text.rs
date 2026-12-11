@@ -43,6 +43,8 @@ pub enum TextFor {
     GridWaypoint,
     /// 0 4 2 3: the one pager capcode kept (DEC-4), digits only; empty keeps every capcode.
     Capcode,
+    /// 0 4 6 3: the P2000 FLEX capcode filter, independent of the selected pager mode.
+    P2000Capcode,
     /// 0 6 6: the clock set by hand (GPS-23), 12 digits YYYYMMDDhhmm in local time.
     Clock,
     /// 0 5 9 2: a custom APRS path (APRS-26), capitals and digits, # for the comma.
@@ -77,7 +79,7 @@ impl TextFor {
             TextFor::PowerOn => "Power-on text",
             TextFor::DtmfName(_) => "DTMF memory name",
             TextFor::GridFixed | TextFor::GridWaypoint => "Grid square",
-            TextFor::Capcode => "Pager capcode",
+            TextFor::Capcode | TextFor::P2000Capcode => "Pager capcode",
             TextFor::Clock => "Date and time",
             TextFor::AprsPath => "APRS path",
             TextFor::ContactCall => "Contact callsign",
@@ -93,7 +95,7 @@ impl TextFor {
             TextFor::ContactCall | TextFor::ReplyTo => 9,
             TextFor::DtmfName(_) => 10,
             TextFor::GridFixed | TextFor::GridWaypoint => 6,
-            TextFor::Capcode => 7,
+            TextFor::Capcode | TextFor::P2000Capcode => 7,
             TextFor::Clock => 12,
             _ => 16,
         }
@@ -113,12 +115,15 @@ impl TextFor {
             TextFor::DtmfName(i) => Buf::from(store.data().dtmf_name(i).as_bytes()),
             TextFor::GridFixed if app.set.fixed_on => Buf::from(&super::lists::grid(app.set.fixed)),
             TextFor::GridFixed | TextFor::GridWaypoint | TextFor::Clock => Buf::new(),
-            TextFor::Capcode if app.set.pocsag_cap == 0 => Buf::new(),
+            TextFor::Capcode if (if app.set.p2000_mode { app.set.p2000_cap } else { app.set.pocsag_cap }) == 0 => Buf::new(),
             TextFor::Capcode => {
                 let mut b = Buf::new();
-                let _ = uwrite!(b, "{}", app.set.pocsag_cap);
+                let cap = if app.set.p2000_mode { app.set.p2000_cap } else { app.set.pocsag_cap };
+                let _ = uwrite!(b, "{}", cap);
                 b
             }
+            TextFor::P2000Capcode if app.set.p2000_cap == 0 => Buf::new(),
+            TextFor::P2000Capcode => { let mut b = Buf::new(); let _ = uwrite!(b, "{}", app.set.p2000_cap); b }
             TextFor::AprsPath => Buf::from(app.aprs_custom_path()),
             TextFor::ReplyTo => Buf::from(app.aprs_cfg().reply_to_text()),
             TextFor::ContactCall => Buf::from(app.contact_call.as_bytes()),
@@ -129,7 +134,7 @@ impl TextFor {
     fn kind(self) -> Kind {
         match self {
             TextFor::Callsign | TextFor::GridFixed | TextFor::GridWaypoint | TextFor::ContactCall => Kind::Caps,
-            TextFor::Capcode | TextFor::Clock => Kind::Digits,
+            TextFor::Capcode | TextFor::P2000Capcode | TextFor::Clock => Kind::Digits,
             TextFor::AprsPath => Kind::Path,
             TextFor::ReplyTo => Kind::Pattern,
             TextFor::ChannelName | TextFor::Channel(_) | TextFor::SaveName | TextFor::ContactName => Kind::Name,
@@ -344,7 +349,7 @@ impl View for Text {
             keypad(lcd, 104, |d| legend(m, d), star, hash_);
             let tip = if self.to == TextFor::Clock {
                 txt!("Year, month, day, hour, minute: 202610081430. Local time.")
-            } else if self.to == TextFor::Capcode {
+            } else if matches!(self.to, TextFor::Capcode | TextFor::P2000Capcode) {
                 txt!("The capcode's digits. Empty keeps every capcode.")
             } else if self.to == TextFor::ReplyTo {
                 txt!("* alone: everyone. VE7*: every call starting VE7. Else one callsign-SSID.")
@@ -414,7 +419,12 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
             if v > ferrite_core::decoders::CAPCODE_MAX {
                 return app.show_toast(b"Capcode", b"up to 2097151", false);
             }
-            app.set.pocsag_cap = v;
+            if app.set.p2000_mode { app.set.p2000_cap = v; } else { app.set.pocsag_cap = v; }
+        }
+        TextFor::P2000Capcode => {
+            let v = t.as_bytes().iter().fold(0u32, |a, &c| a.saturating_mul(10).saturating_add((c - b'0') as u32));
+            if v > ferrite_core::decoders::CAPCODE_MAX { return app.show_toast(b"Capcode", b"up to 2097151", false); }
+            app.set.p2000_cap = v;
         }
         TextFor::Clock => {
             // GPS-23: a manual set, in local time; GPS time takes over when a fix comes, if 0 6 6 says "GPS"

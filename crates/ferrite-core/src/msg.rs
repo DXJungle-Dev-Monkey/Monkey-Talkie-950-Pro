@@ -358,6 +358,8 @@ pub enum DecoderKind {
     Off,
     Afsk,
     Dsc,
+    /// Receive-only FLEX 1600/2 pager messages while Pager mode owns slot C.
+    Flex,
 }
 
 /// The receiver's state now, published by the Radio task, drawn by the UI.

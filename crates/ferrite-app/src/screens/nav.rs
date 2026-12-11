@@ -356,8 +356,9 @@ pub const MENU0: [(&[u8], Dest); 60] = [
     (&[4, 1], Dest::EventLog),
     (&[4, 2], Dest::Sub(4, 2)),
     (&[4, 2, 1], Dest::Pages), // DEC-22
-    (&[4, 5], Dest::Sub(4, 5)),
-    (&[4, 5, 2], Dest::LocationCodes),
+    (&[4, 5], Dest::Sub(4, 5)), // P2000 FLEX
+    (&[4, 6], Dest::Sub(4, 6)),
+    (&[4, 6, 2], Dest::LocationCodes),
     (&[5, 9, 9], Dest::AutoReply),
     (&[5, 6, 6], Dest::SmartBeacon), // APRS-24.2
     (&[5, 1], Dest::AprsHeard),
@@ -439,7 +440,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::Crossband => Screen::Crossband(xb::Crossband { cell: 0 }),
         Dest::Squelch => Screen::Squelch(squelch::Squelch { floor: 0 }),
         // Group C: lists and data
-        Dest::EventLog => Screen::Log(super::log::Log::new()),
+        Dest::EventLog => Screen::Log(super::log::Log::for_active_decoder(app)),
         Dest::Pages => Screen::Log(super::log::Log::pages()), // DEC-22: the log on its pager filter
         Dest::EventDetail => Screen::Log(super::log::Log { detail: true, ..super::log::Log::new() }),
         Dest::AprsHeard => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: false, call: 0 }),

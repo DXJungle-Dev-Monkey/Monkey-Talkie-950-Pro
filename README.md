@@ -1,70 +1,87 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/ferrite-lockup-dark.svg">
-    <img alt="Ferrite" src="assets/logo/ferrite-lockup-light.svg" width="420">
-  </picture>
+  <img src="assets/startup/monkey-talkie-950-pro.png" alt="Monkey Talkie 950 Pro startup artwork" width="240">
 </p>
 
-<p align="center"><a href="https://discord.gg/fYygBVD2Kx"><img alt="Discord: chat with us" src="https://img.shields.io/badge/Discord-chat%20with%20us-5865F2?logo=discord&logoColor=white"></a> <a href="https://buymeacoffee.com/infamy"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black"></a></p>
+# Monkey Talkie 950 Pro
 
-<p align="center"><b>Free firmware for the Radtel RT-950 Pro</b>, source public.</p>
-<p align="center"><a href="https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064">Get the RT-950 Pro from Radtel</a> · <a href="https://discord.gg/fYygBVD2Kx">Discord</a></p>
+**DX Jungle firmware for the Radtel RT-950 Pro and Bajeton BJ-9000.**
 
-> **Status: 0.9, the first public release.** Ferrite runs every day on our own radios, transmit included. Expect
-> rough edges, and keep your backup.
+An independent, unofficial DX Jungle firmware variant based on [FerriteFW](https://github.com/FerriteFW/ferrite).
 
-## Start here: use Ferrite on your radio
+**🌴 Official DX Jungle community and live radio tools: [https://dxjungle.nl](https://dxjungle.nl/)**
 
-1. **Get Ferrite Console**, the companion app, from its [Releases page](https://github.com/FerriteFW/console/releases): the macOS `.dmg`, the Linux `.AppImage` or the Windows portable `.exe`.
-2. **Connect the radio** with its programming cable.
-3. **Open Install.** Console backs up the whole radio first and won't go on until you've saved that file. Then it installs Ferrite.
-4. **Read the user guide** for first-run setup, the keys and every feature.
+## DX Jungle features
 
-Going back to stock: Console's Back to stock page puts your backup and the stock firmware back.
+- Custom DX Jungle startup artwork and Monkey Talkie identity.
+- Experimental receive-only P2000 FLEX decoder with capcode filtering.
+- Integration with DX Jungle radio tools, including the DX Cluster and satellite tracker.
+- Remote radio operation through DX Jungle with an external audio interface.
 
-Help: the [Ferrite Discord](https://discord.gg/fYygBVD2Kx). Bugs: [GitHub issues](https://github.com/FerriteFW/ferrite/issues) (see CONTRIBUTING.md for what to send).
+## Remote radio operation
 
-Donations aren't expected, and Ferrite stays free either way. If you want to [buy a coffee](https://buymeacoffee.com/infamy) anyway, thank you.
+Remote operation is already possible using the DX Jungle remote radio tools. Radio control and audio are separate connections: CAT provides radio control, while an external USB sound interface carries the audio.
 
-## What it does
+### External USB audio interface setup
 
-- Three slots, A, B and C: receive on two or three at once, each with its own frequency or channel.
-- Transmit on the tested bands: repeater offsets, tones, a crossband repeater, a timeout warning.
-- Channels and zones, scanning and a band scope.
-- APRS on the radio: beacons, messages with acks, stations heard, digipeating, FX.25, KISS over Bluetooth or the cable.
-- FM broadcast on any slot, HF receive (AM, SSB and CW), weather alerts (US and Canada), GPS.
-- Battery: the processor slows down when nothing needs it (idle current about 19 mA, down from 64).
+1. Connect a USB sound interface with audio input and output to the computer hosting the radio.
+2. Connect the radio's speaker/audio output to the interface's input using a suitable cable and attenuation if needed.
+3. For transmit audio, connect the interface's output to the radio's microphone input using a suitable radio-specific cable, with appropriate attenuation and isolation.
+4. Establish the supported CAT connection between the radio and the host computer.
+5. Open the DX Jungle remote radio tools at [dxjungle.nl](https://dxjungle.nl/) and select the USB audio interface as the audio input and output where applicable.
+6. Test receive audio first, adjust levels to avoid clipping, and verify PTT and transmit audio locally before operating remotely.
 
-## Releases
+A generic USB sound card does not provide CAT or PTT by itself. Check the radio connector pinout and audio levels before connecting cables. Only transmit on frequencies and under operating conditions permitted by your licence.
 
-Each release is one update file, `ferrite-VERSION.ffw`: the firmware and its data, signed. Console checks the signature before installing anything.
+## P2000 FLEX — experimental
 
-Releases also carry the build report (`build-report.html`: tests, flash and memory use), `SHA256SUMS` and its signature. To check by hand:
+Ferrite already includes a POCSAG pager decoder, for example for DAPNET. The Dutch P2000 network uses FLEX on 169.650 MHz instead.
 
-```sh
-minisign -Vm SHA256SUMS -P RWQbhRdY9EcsW+Has6GdiIJMPCVPZltho1Lv4lkOpBYls0fxgxZ6Tvai
-```
+Initial FLEX reception and message decoding have been achieved in development builds. However, decoding reliability is still under investigation: some messages are incomplete or contain unreadable characters. This feature is not yet production-ready and must not be relied upon for emergency notifications.
 
-Ferrite's public key (ID `5B2C47F45817851B`) is also in [`minisign.pub`](minisign.pub).
+## Firmware foundation
 
-## Safety
+This fork is based on Ferrite for the Radtel RT-950 Pro and equivalent hardware, including the Bajeton BJ-9000. Upstream features include three receive slots, APRS, POCSAG paging, scanning and a bandscope. See the [Ferrite manual](https://ferritefw.dev/manual/) for the current upstream features.
 
-- At power-on the transmitter is held off before anything else runs. A fault returns the radio to that safe state.
-- Factory calibration and the bootloader's update area are never written.
-- Transmit limits (bands, power, timeout, battery) are checked in the firmware itself.
+Build instructions are available in [DEVELOPING.md](DEVELOPING.md).
 
-## For developers
+## Channel presets — CSV downloads
 
-Building, testing, the code's layout and how to put your own build on a radio: [DEVELOPING.md](DEVELOPING.md). The commands: `just --list`; first time: `just setup`.
+Download individual CHIRP-style CSV channel lists or the combined collection:
 
-## Contributing
+- [PMR446.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/PMR446.csv)
+- [CB-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/CB-EU.csv)
+- [LPD433.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/LPD433.csv)
+- [Amateur-2m-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-2m-EU.csv)
+- [Amateur-70cm-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Amateur-70cm-EU.csv)
+- [Marine-VHF-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/Marine-VHF-EU.csv)
+- [All-Channels-EU.csv](https://raw.githubusercontent.com/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/main/channel-presets/All-Channels-EU.csv)
 
-Issues are what help most: bugs, ideas, design suggestions and fixes. We'd rather have an issue than an AI-generated pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
+Import using the CHIRP CSV option in Ferrite Console, if supported by your version. Back up your existing channels first. These presets have not yet been tested on the radio. CB, PMR, LPD and marine channels are marked receive-only. Amateur repeater entries are generic frequency presets, not a directory of active repeaters; check local band plans, offsets and access tones. Marine entries are conventional voice channels, not a complete national or international allocation list. Check local rules before use.
 
-## Licence
+## DX Jungle Web Flasher
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md): free for any noncommercial use. Selling Ferrite, shipping it on radios for sale or selling a service built on it needs a commercial licence. Copyright 2026 Alex Harvey.
+The [Monkey Talkie Web Flasher](https://dxjungle-dev-monkey.github.io/Monkey-Talkie-950-Pro/) installs published stable releases in desktop Chrome or Edge. It checks release metadata and firmware integrity before writing. Local `.ffw` files are supported too.
 
-The firmware includes others' work under their own licences (Rust crates, fonts): [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+Release management, versioning and first-time Pages setup are documented in [docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
 
-The names "Ferrite", "Ferrite Console" and "Ferrite Pocket" and the logo are for FerriteFW's own releases: a changed build takes another name ([TRADEMARKS.md](TRADEMARKS.md)).
+## Installation
+
+Development `.ffw` files are built by GitHub Actions for branches and pull requests. Download the artifact from the workflow run; these builds are for testing and are never offered on the web flasher.
+
+- Make a full radio backup before flashing and review the recovery instructions in the Ferrite manual.
+- Enable **Allow unsigned files** in Ferrite Console.
+- Experimental features may vary between builds; check the relevant build or release before installing.
+
+Official releases are published only by manually running the release workflow on `main` with an explicit Monkey Talkie version and release notes. The original Ferrite base version remains intact.
+
+## Origin, licence and branding
+
+This project is an unofficial fork of [FerriteFW/ferrite](https://github.com/FerriteFW/ferrite). Original copyright notices and the [PolyForm Noncommercial 1.0.0 licence](LICENSE.md) remain applicable. Non-commercial hobby use is permitted; commercial distribution or sales require a separate commercial licence from the rights holder.
+
+Ferrite names and logos are not used as the branding of this modified firmware. Monkey Talkie is an independent DX Jungle project name.
+
+## Join the Jungle
+
+Explore live radio tools, satellite tracking, DX spots and the community at **[DX Jungle — dxjungle.nl](https://dxjungle.nl/)**.
+
+*No bananas, no radio.*

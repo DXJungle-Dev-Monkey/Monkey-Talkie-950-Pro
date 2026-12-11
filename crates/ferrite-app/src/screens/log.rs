@@ -39,6 +39,23 @@ impl Log {
         Log { filter: i as u8 + 1, ..Log::new() }
     }
 
+    /// Pick the source that the app is actively decoding when the log opens. Manual left/right filtering remains
+    /// local to this Log screen and is not changed while the user is browsing it.
+    pub fn for_active_decoder(app: &App) -> Self {
+        let source = if app.pager_on() {
+            Some(if app.settings().p2000_mode { Src::P2000 } else { Src::Pocsag })
+        } else if app.radio.mode == super::activity::Mode::Acars {
+            // ACARS messages live in their own RAM list, not in Event Log's persisted Src set yet.
+            None
+        } else if app.aprs_on() || app.aprs_flag_decode() {
+            Some(Src::Aprs)
+        } else {
+            None
+        };
+        let filter = source.and_then(|s| Src::ALL.iter().position(|&v| v == s)).map_or(0, |i| i as u8 + 1);
+        Log { filter, ..Log::new() }
+    }
+
     fn src(self) -> Option<Src> {
         self.filter.checked_sub(1).map(|i| Src::ALL[i as usize])
     }
@@ -220,8 +237,8 @@ fn title(e: &Event, b: &mut Buf<24>, row: bool) {
     b.clear();
     match e.src {
         Src::Aprs | Src::Ais | Src::Gps => b.push(e.name.as_bytes()),
-        Src::Pocsag if !e.name.is_empty() => b.push(e.name.as_bytes()),
-        Src::Pocsag => {
+        Src::Pocsag | Src::P2000 if !e.name.is_empty() => b.push(e.name.as_bytes()),
+        Src::Pocsag | Src::P2000 => {
             let _ = if row { uwrite!(b, "{}", e.id) } else { uwrite!(b, "Capcode {}", e.id) };
         }
         Src::Same => b.push(same(e.text.as_bytes()).event.as_bytes()),
@@ -351,7 +368,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
             add("From", e.name.as_bytes());
             body = e.text.as_bytes();
         }
-        Src::Pocsag => {
+        Src::Pocsag | Src::P2000 => {
             if !e.name.is_empty() {
                 add("Capcode", ferrite_ui::v!(b, "{}", e.id)); // DEC-24.1: the name is the title
             }
@@ -434,7 +451,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
     app.forget(R_ROW + n, rows.len() - n);
     // The message itself, wrapped, under the rows.
     let y = y + 6;
-    if e.src == Src::Pocsag && e.part & crate::data::PART_LONG != 0 {
+    if e.src.is_pager() && e.part & crate::data::PART_LONG != 0 {
         return long_page(app, lcd, cx.store.data(), i, e, y); // DEC-4.5
     }
     note(app, lcd, body, y);
@@ -464,6 +481,7 @@ impl Event {
         match self.src {
             Src::Aprs => b"APRS message",
             Src::Pocsag => b"POCSAG pager",
+            Src::P2000 => b"P2000 FLEX pager",
             Src::Same => b"Weather alert (SAME)",
             Src::Dsc => b"Marine DSC",
             Src::Ais => b"AIS position",

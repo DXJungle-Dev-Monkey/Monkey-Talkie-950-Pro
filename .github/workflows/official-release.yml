@@ -1,0 +1,95 @@
+name: Official Monkey Talkie release
+
+on:
+  workflow_dispatch:
+    inputs:
+      monkey_version:
+        description: "Must match release/monkey-version.json (SemVer, for example 1.0.0)"
+        required: true
+        type: string
+      release_notes:
+        description: "User-facing changelog for this stable release"
+        required: true
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: monkey-talkie-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Validate, build, and publish one stable release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - name: Validate explicit version and unused tag
+        env:
+          MONKEY_VERSION: ${{ inputs.monkey_version }}
+        run: |
+          python3 tools/monkey_release.py validate --requested "$MONKEY_VERSION"
+          tag="monkey-v$MONKEY_VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release/tag $tag already exists; versions are never overwritten." >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Git tag $tag already exists; versions are never overwritten." >&2
+            exit 1
+          fi
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi python3-venv python3-pip
+      - name: Install Python build requirements
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r tools/requirements.txt
+      - name: Read centrally managed versions
+        id: versions
+        run: python3 tools/monkey_release.py show --gha >> "$GITHUB_OUTPUT"
+      - name: Build and verify the release FFW
+        env:
+          MONKEY_TALKIE_VERSION: ${{ inputs.monkey_version }}
+        run: |
+          tools/mkbtf.sh tx
+          python3 tools/ffw.py check target/ferrite-tx.ffw --dev-unsigned
+          mkdir -p target/out
+          name="MonkeyTalkie950Pro-v${{ inputs.monkey_version }}-Ferrite-v${{ steps.versions.outputs.ferrite_version }}.ffw"
+          cp target/ferrite-tx.ffw "target/out/$name"
+          python3 tools/monkey_release.py metadata \
+            --requested "${{ inputs.monkey_version }}" \
+            --firmware "target/out/$name" --commit "$GITHUB_SHA" \
+            --output target/out/release-metadata.json
+          (cd target/out && sha256sum *.ffw > SHA256SUMS)
+          cat target/out/SHA256SUMS
+      - name: Create a draft release after the build passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONKEY_VERSION: ${{ inputs.monkey_version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          test -n "$RELEASE_NOTES"
+          printf '%s\n' "$RELEASE_NOTES" > target/out/release-notes.md
+          tag="monkey-v$MONKEY_VERSION"
+          gh release create "$tag" target/out/*.ffw target/out/release-metadata.json target/out/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --draft --title "Monkey Talkie v$MONKEY_VERSION" \
+            --notes-file target/out/release-notes.md --target "$GITHUB_SHA"
+      - name: Verify draft assets, then make the stable release public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONKEY_VERSION: ${{ inputs.monkey_version }}
+        run: |
+          tag="monkey-v$MONKEY_VERSION"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'if .isDraft and ([.assets[].name] | any(endswith(".ffw"))) and ([.assets[].name] | any(. == "release-metadata.json")) and ([.assets[].name] | any(. == "SHA256SUMS")) then "ok" else error("release assets missing or release is not a draft") end' >/dev/null
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Refresh the web flasher with the new stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

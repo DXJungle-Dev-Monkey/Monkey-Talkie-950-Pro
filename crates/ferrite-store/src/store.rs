@@ -1072,7 +1072,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         let mail = (0..self.messages()).filter(|&i| self.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread)).count();
         app.set_inbox(mail as u16, (0..self.events.len()).filter(|&i| self.event_head(i).is_some_and(|h| h.unread)).count() as u16); // INBOX-6.2: heads only
         // DEC-22: unread pages count in the badge too
-        let pages = (0..self.events.len()).filter(|&i| self.event(i).is_some_and(|e| e.unread && e.src == ferrite_app::data::Src::Pocsag)).count();
+        let pages = (0..self.events.len()).filter(|&i| self.event(i).is_some_and(|e| e.unread && e.src.is_pager())).count();
         app.set_pages_unread(pages as u16);
         self.mark_saved(app);
         found
@@ -1880,7 +1880,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 self.messages_read(None).await?;
                 // DEC-22: the pages shown among the messages are read with them
                 for j in 0..self.events.len() {
-                    if self.event(j).is_some_and(|e| e.unread && e.src == Src::Pocsag) {
+                    if self.event(j).is_some_and(|e| e.unread && e.src.is_pager()) {
                         if let Some(seq) = self.events.seq(j) {
                             self.events.mark(&self.f, seq, 10, 0).await?;
                         }

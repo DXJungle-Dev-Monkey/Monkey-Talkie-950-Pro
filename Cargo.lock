@@ -434,6 +434,7 @@ dependencies = [
  "uafsk",
  "udsc",
  "udsp",
+ "uflex",
  "upocsag",
  "usstv",
 ]
@@ -1362,6 +1363,13 @@ dependencies = [
 [[package]]
 name = "udsp"
 version = "0.1.0"
+
+[[package]]
+name = "uflex"
+version = "0.9.11"
+dependencies = [
+ "upocsag",
+]
 
 [[package]]
 name = "ufmt"
