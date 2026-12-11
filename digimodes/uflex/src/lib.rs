@@ -626,7 +626,8 @@ impl Receiver {
                 let samples = (error.unsigned_abs() / 160_000).min(u8::MAX as u32) as u8;
                 self.stats.max_timing_error_samples = self.stats.max_timing_error_samples.max(samples);
             }
-            let gain = if matches!(self.frame.state, State::Hunt) { 50 } else { 45 };
+            // Track symbol boundaries faster once a FLEX frame is acquired. The previous 4.5% loop gain left the slicer near half-symbol offsets (T7).
+            let gain = if matches!(self.frame.state, State::Hunt) { 50 } else { 120 };
             self.phase = (self.phase as i32 - error * gain / 1000).clamp(0, 2_399_999) as u32;
             self.crossed = true;
         }
