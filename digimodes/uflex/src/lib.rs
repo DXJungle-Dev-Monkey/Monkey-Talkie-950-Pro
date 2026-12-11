@@ -938,6 +938,9 @@ mod tests {
             let bi = (c >> 3) & 31;
             symbol(&mut rx, words[wi] & (1 << bi) != 0, &mut found, &mut found_count);
         }
+        // Incremental BCH processing runs at the start of the next audio sample.
+        // Supply one trailing symbol so the final codeword reaches the page callback.
+        symbol(&mut rx, false, &mut found, &mut found_count);
 
         assert_eq!(found_count, 1);
         let page = found.expect("synthetic FLEX page");
