@@ -946,12 +946,28 @@ mod tests {
 
     #[test]
     fn sync2_known_patterns_correct_early_and_late_data_edges() {
-        fn append_bits(out: &mut Vec<bool>, value: u16) { for bit in (0..16).rev() { out.push(value & (1 << bit) != 0); } }
-        let mut a = vec![false; 3]; append_bits(&mut a, SYNC2_C); a.extend([false; 4]); append_bits(&mut a, SYNC2_C_INV);
+        fn append_bits(out: &mut [bool], at: &mut usize, value: u16) {
+            for bit in (0..16).rev() {
+                out[*at] = value & (1 << bit) != 0;
+                *at += 1;
+            }
+        }
+        let mut a = [false; SYNC2_SYMBOLS - 1];
+        let mut at = 3;
+        append_bits(&mut a, &mut at, SYNC2_C);
+        at += 4;
+        append_bits(&mut a, &mut at, SYNC2_C_INV);
+        assert_eq!(at, a.len());
         let mut early = Frame::new(); early.state = State::Sync2; let mut stats = Stats::default();
         for high in a { early.symbol(high, 3, &mut stats, true); }
         assert!(matches!(early.state, State::Data)); assert_eq!(stats.sync2_early, 1); assert_eq!(early.data_bit, 0);
-        let mut b = vec![false; 4]; append_bits(&mut b, SYNC2_C); b.extend([false; 5]); append_bits(&mut b, SYNC2_C_INV);
+
+        let mut b = [false; SYNC2_SYMBOLS + 1];
+        let mut at = 4;
+        append_bits(&mut b, &mut at, SYNC2_C);
+        at += 5;
+        append_bits(&mut b, &mut at, SYNC2_C_INV);
+        assert_eq!(at, b.len());
         let mut late = Frame::new(); late.state = State::Sync2; let mut stats = Stats::default();
         for high in b { late.symbol(high, 3, &mut stats, true); }
         assert!(matches!(late.state, State::Data)); assert_eq!(stats.sync2_late, 1); assert_eq!(late.data_bit, 0);
