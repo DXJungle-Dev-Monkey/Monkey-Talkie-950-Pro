@@ -202,6 +202,7 @@ impl Reassembler {
         self.frame = self.frame.wrapping_add(1);
     }
 
+    #[inline(never)]
     fn expired(&mut self) -> Option<Message> {
         let i = self.slots.iter().position(|slot| {
             slot.active && self.frame.wrapping_sub(slot.last_frame) > FRAGMENT_TIMEOUT
@@ -211,6 +212,7 @@ impl Reassembler {
         Some(page)
     }
 
+    #[inline(never)]
     fn accept(&mut self, message: Message) -> Option<Message> {
         if message.numeric {
             return Some(message);
@@ -490,6 +492,7 @@ impl Frame {
 
     /// Decode at most one address/vector pair. Callers drain this after the audio
     /// sample path returns so message formatting never nests under demodulation.
+    #[inline(never)]
     fn next_page(&mut self, stats: &mut Stats, debug: bool) -> Option<Message> {
         if !self.prepared { return None; }
         while self.page_address < self.page_end {
