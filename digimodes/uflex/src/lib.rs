@@ -389,7 +389,7 @@ impl Frame {
                 }
             }
             State::Data => {
-                if !self.sync2_cinv_found && self.count < SYNC2_SYMBOLS as u16 + 2 {
+                if self.sync2_c_found && !self.sync2_cinv_found && self.count < SYNC2_SYMBOLS as u16 + 2 {
                     self.count += 1;
                     self.sync2_shift = (self.sync2_shift << 1) | high as u16;
                     let errors = (self.sync2_shift ^ SYNC2_C_INV).count_ones() as u8;
@@ -720,10 +720,9 @@ fn encode_word(info: u32) -> u32 {
 /// ambiguous words remain erasures instead of becoming guessed text.
 fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) -> Option<(u32, u8)> {
     let base = decode_word(raw);
-    // Preserve a standard BCH decode (up to two corrected bits). Soft Chase is
-    // only a fallback for words BCH cannot repair; otherwise a lower-confidence
-    // alternative codeword could replace an already valid result.
-    if let Some(decoded) = base { return Some(decoded); }
+    // Keep an ordinary BCH result as one candidate, but let low-confidence
+    // bits rank a competing Chase result. This avoids replacing a clean word
+    // while still recovering when BCH miscorrects a multi-bit burst.
     let quality = |bit: usize| -> u8 {
         (confidence[word * 8 + (bit >> 2)] >> ((bit & 3) * 2)) & 3
     };
