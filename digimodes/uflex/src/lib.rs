@@ -17,6 +17,9 @@ static CONFIDENCE_BY_MARGIN: [u8; 17] = [0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 
 const DATA_BITS: usize = WORDS * 32;
 const FIW_SYMBOLS: usize = 48;
 const SYNC2_SYMBOLS: usize = 40;
+const SYNC2_HALF: u16 = (SYNC2_SYMBOLS / 2) as u16;
+const SYNC2_C: u16 = 0xED84;
+const SYNC2_C_INV: u16 = 0x127B;
 const FRAGMENTS: usize = 8;
 const FRAGMENT_TIMEOUT: u32 = 128;
 
@@ -38,6 +41,8 @@ pub struct Stats {
     pub parity_corrections: u32,
     /// Largest phase error at a detected transition, in recovered sample periods.
     pub max_timing_error_samples: u8,
+    pub sync2_early: u32,
+    pub sync2_late: u32,
     /// Last accepted raw and BCH-corrected on-air codewords.
     pub last_raw_codeword: u32,
     pub last_corrected_codeword: u32,
@@ -90,6 +95,12 @@ struct Frame {
     decoded: [u32; WORDS],
     good: [bool; WORDS],
     data_bit: usize,
+    sync2_shift: u16,
+    sync2_c_pos: u16,
+    sync2_c_errors: u8,
+    sync2_c_found: bool,
+    sync2_cinv_pos: u16,
+    sync2_cinv_found: bool,
     page_address: usize,
     page_vector: usize,
     page_end: usize,
@@ -256,7 +267,7 @@ impl Reassembler {
 
 impl Frame {
     const fn new() -> Self {
-        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, decode_available: 0, finalize_pending: false, prepared: false }
+        Self { state: State::Hunt, count: 0, inverted: false, fiw: 0, words: [0; WORDS], confidence: [0xFF; WORDS * 8], decoded: [0; WORDS], good: [false; WORDS], data_bit: 0, sync2_shift: 0, sync2_c_pos: 0, sync2_c_errors: u8::MAX, sync2_c_found: false, sync2_cinv_pos: 0, sync2_cinv_found: false, page_address: 0, page_vector: 0, page_end: 0, decode_cursor: 0, decode_available: 0, finalize_pending: false, prepared: false }
     }
 
     unsafe fn init_in(dst: *mut Self) {
@@ -270,6 +281,12 @@ impl Frame {
             core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).decoded).cast::<u32>(), 0, WORDS);
             core::ptr::write_bytes(core::ptr::addr_of_mut!((*dst).good).cast::<bool>(), 0, WORDS);
             core::ptr::addr_of_mut!((*dst).data_bit).write(0);
+            core::ptr::addr_of_mut!((*dst).sync2_shift).write(0);
+            core::ptr::addr_of_mut!((*dst).sync2_c_pos).write(0);
+            core::ptr::addr_of_mut!((*dst).sync2_c_errors).write(u8::MAX);
+            core::ptr::addr_of_mut!((*dst).sync2_c_found).write(false);
+            core::ptr::addr_of_mut!((*dst).sync2_cinv_pos).write(0);
+            core::ptr::addr_of_mut!((*dst).sync2_cinv_found).write(false);
             core::ptr::addr_of_mut!((*dst).page_address).write(0);
             core::ptr::addr_of_mut!((*dst).page_vector).write(0);
             core::ptr::addr_of_mut!((*dst).page_end).write(0);
@@ -285,9 +302,35 @@ impl Frame {
         self.count = 0;
         self.inverted = inverted;
         self.fiw = 0;
+        self.reset_sync2();
         self.page_address = 0;
         self.page_vector = 0;
         self.page_end = 0;
+    }
+
+    fn reset_sync2(&mut self) {
+        self.sync2_shift = 0;
+        self.sync2_c_pos = 0;
+        self.sync2_c_errors = u8::MAX;
+        self.sync2_c_found = false;
+        self.sync2_cinv_pos = 0;
+        self.sync2_cinv_found = false;
+    }
+
+    fn enter_data(&mut self) {
+        self.state = State::Data;
+        self.data_bit = 0;
+        self.words.fill(0);
+        self.confidence.fill(0xFF);
+        self.decoded.fill(0);
+        self.good.fill(false);
+        self.page_address = 0;
+        self.page_vector = 0;
+        self.page_end = 0;
+        self.decode_cursor = 0;
+        self.decode_available = 0;
+        self.finalize_pending = false;
+        self.prepared = false;
     }
 
     fn symbol(&mut self, mut high: bool, confidence: u8, stats: &mut Stats, debug: bool) -> bool {
@@ -310,28 +353,51 @@ impl Frame {
                     // checksum is not a nibble-sum check on this word.
                     self.state = State::Sync2;
                     self.count = 0;
+                    self.reset_sync2();
                 }
             }
             State::Sync2 => {
                 self.count += 1;
-                if self.count == SYNC2_SYMBOLS as u16 {
-                    self.state = State::Data;
-                    self.count = 0;
-                    self.data_bit = 0;
-                    self.words.fill(0);
-                    self.confidence.fill(0xFF);
-                    self.decoded.fill(0);
-                    self.good.fill(false);
-                    self.page_address = 0;
-                    self.page_vector = 0;
-                    self.page_end = 0;
-                    self.decode_cursor = 0;
-                    self.decode_available = 0;
-                    self.finalize_pending = false;
-                    self.prepared = false;
+                self.sync2_shift = (self.sync2_shift << 1) | high as u16;
+                let ce = (self.sync2_shift ^ SYNC2_C).count_ones() as u8;
+                let ie = (self.sync2_shift ^ SYNC2_C_INV).count_ones() as u8;
+                if self.count >= 16 {
+                    if self.count <= SYNC2_HALF + 2 && ce <= 2 && ce < self.sync2_c_errors {
+                        self.sync2_c_found = true; self.sync2_c_pos = self.count; self.sync2_c_errors = ce;
+                    }
+                    if self.count > SYNC2_HALF && ie <= 2
+                        && (!self.sync2_c_found || self.count.abs_diff(self.sync2_c_pos + SYNC2_HALF) <= 2)
+                    {
+                        self.sync2_cinv_found = true;
+                    }
+                }
+                if self.count == SYNC2_SYMBOLS as u16 - 1 {
+                    let paired = self.sync2_c_found && self.sync2_cinv_found
+                        && self.count == self.sync2_c_pos + SYNC2_HALF;
+                    let c_only = self.sync2_c_found && !self.sync2_cinv_found
+                        && self.sync2_c_errors <= 1 && self.sync2_c_pos + 1 == SYNC2_HALF;
+                    if paired || c_only {
+                        if debug { stats.sync2_early = stats.sync2_early.saturating_add(1); }
+                        self.sync2_cinv_found = true;
+                        self.enter_data();
+                    }
+                }
+                if self.count == SYNC2_SYMBOLS as u16 && matches!(self.state, State::Sync2) {
+                    self.enter_data();
                 }
             }
             State::Data => {
+                if !self.sync2_cinv_found && self.count < SYNC2_SYMBOLS as u16 + 2 {
+                    self.count += 1;
+                    self.sync2_shift = (self.sync2_shift << 1) | high as u16;
+                    let errors = (self.sync2_shift ^ SYNC2_C_INV).count_ones() as u8;
+                    if self.count >= 16 && errors <= 2 {
+                        if debug { stats.sync2_late = stats.sync2_late.saturating_add(1); }
+                        self.sync2_cinv_found = true;
+                        self.enter_data();
+                        return false;
+                    }
+                }
                 let c = self.data_bit;
                 let wi = ((c >> 5) & !7) | (c & 7);
                 let bi = (c >> 3) & 31;
@@ -492,7 +558,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, unsupported_modes: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0, audio_overruns: 0 }, debug: false }
+        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, unsupported_modes: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, sync2_early: 0, sync2_late: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0, audio_overruns: 0 }, debug: false }
     }
 
     /// Initialize a receiver directly in its final slot to avoid a large temporary on the DSP stack.
@@ -873,6 +939,19 @@ mod tests {
         assert!(!page.numeric);
         assert_eq!(page.len, 3);
         assert_eq!(&page.text[..3], b"ABC");
+    }
+
+    #[test]
+    fn sync2_known_patterns_correct_early_and_late_data_edges() {
+        fn append_bits(out: &mut Vec<bool>, value: u16) { for bit in (0..16).rev() { out.push(value & (1 << bit) != 0); } }
+        let mut a = vec![false; 3]; append_bits(&mut a, SYNC2_C); a.extend([false; 4]); append_bits(&mut a, SYNC2_C_INV);
+        let mut early = Frame::new(); early.state = State::Sync2; let mut stats = Stats::default();
+        for high in a { early.symbol(high, 3, &mut stats, true); }
+        assert!(matches!(early.state, State::Data)); assert_eq!(stats.sync2_early, 1); assert_eq!(early.data_bit, 0);
+        let mut b = vec![false; 4]; append_bits(&mut b, SYNC2_C); b.extend([false; 5]); append_bits(&mut b, SYNC2_C_INV);
+        let mut late = Frame::new(); late.state = State::Sync2; let mut stats = Stats::default();
+        for high in b { late.symbol(high, 3, &mut stats, true); }
+        assert!(matches!(late.state, State::Data)); assert_eq!(stats.sync2_late, 1); assert_eq!(late.data_bit, 0);
     }
 
     #[test]

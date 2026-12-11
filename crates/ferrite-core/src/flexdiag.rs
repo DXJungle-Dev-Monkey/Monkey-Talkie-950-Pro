@@ -19,6 +19,8 @@ static CHASE_RECOVERED: AtomicU32 = AtomicU32::new(0);
 static UNCORRECTABLE: AtomicU32 = AtomicU32::new(0);
 static PARITY_CORRECTIONS: AtomicU32 = AtomicU32::new(0);
 static MAX_TIMING_ERROR_SAMPLES: AtomicU32 = AtomicU32::new(0);
+static SYNC2_EARLY: AtomicU32 = AtomicU32::new(0);
+static SYNC2_LATE: AtomicU32 = AtomicU32::new(0);
 static LAST_RAW_CODEWORD: AtomicU32 = AtomicU32::new(0);
 static LAST_CORRECTED_CODEWORD: AtomicU32 = AtomicU32::new(0);
 static LAST_BAD_CODEWORD: AtomicU32 = AtomicU32::new(0);
@@ -44,7 +46,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn clear() {
-    for counter in [&FRAMES, &SYNCS, &UNSUPPORTED_MODES, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS, &AUDIO_OVERRUNS] {
+    for counter in [&FRAMES, &SYNCS, &UNSUPPORTED_MODES, &LOST_SYNCS, &CODEWORDS, &CORRECTED, &CORRECTED_ONE, &CORRECTED_TWO, &CHASE_RECOVERED, &UNCORRECTABLE, &PARITY_CORRECTIONS, &MAX_TIMING_ERROR_SAMPLES, &SYNC2_EARLY, &SYNC2_LATE, &LAST_RAW_CODEWORD, &LAST_CORRECTED_CODEWORD, &LAST_BAD_CODEWORD, &ADDRESSES, &VECTORS, &MESSAGES, &INVALID_BIW, &BAD_PAIRS, &UNSUPPORTED_VECTORS, &INVALID_PAGE_VECTORS, &ALPHA_PAGES, &NUMERIC_PAGES, &ALPHA_BAD_WORDS, &NUMERIC_BAD_WORDS, &PAGE_QUEUE_DROPS, &AUDIO_OVERRUNS] {
         counter.store(0, Ordering::Relaxed);
     }
 }
@@ -72,6 +74,8 @@ pub fn publish(s: &Stats) {
     UNCORRECTABLE.store(s.uncorrectable, Ordering::Relaxed);
     PARITY_CORRECTIONS.store(s.parity_corrections, Ordering::Relaxed);
     MAX_TIMING_ERROR_SAMPLES.store(s.max_timing_error_samples as u32, Ordering::Relaxed);
+    SYNC2_EARLY.store(s.sync2_early, Ordering::Relaxed);
+    SYNC2_LATE.store(s.sync2_late, Ordering::Relaxed);
     LAST_RAW_CODEWORD.store(s.last_raw_codeword, Ordering::Relaxed);
     LAST_CORRECTED_CODEWORD.store(s.last_corrected_codeword, Ordering::Relaxed);
     LAST_BAD_CODEWORD.store(s.last_bad_codeword, Ordering::Relaxed);
@@ -102,6 +106,8 @@ pub fn snapshot() -> Stats {
         uncorrectable: UNCORRECTABLE.load(Ordering::Relaxed),
         parity_corrections: PARITY_CORRECTIONS.load(Ordering::Relaxed),
         max_timing_error_samples: MAX_TIMING_ERROR_SAMPLES.load(Ordering::Relaxed).min(u8::MAX as u32) as u8,
+        sync2_early: SYNC2_EARLY.load(Ordering::Relaxed),
+        sync2_late: SYNC2_LATE.load(Ordering::Relaxed),
         last_raw_codeword: LAST_RAW_CODEWORD.load(Ordering::Relaxed),
         last_corrected_codeword: LAST_CORRECTED_CODEWORD.load(Ordering::Relaxed),
         last_bad_codeword: LAST_BAD_CODEWORD.load(Ordering::Relaxed),
