@@ -369,11 +369,13 @@ impl Frame {
                         && (!self.sync2_c_found || self.count.abs_diff(self.sync2_c_pos + SYNC2_HALF) <= 2)
                     {
                         self.sync2_cinv_found = true;
+                        self.sync2_cinv_pos = self.count;
                     }
                 }
                 if self.count == SYNC2_SYMBOLS as u16 - 1 {
                     let paired = self.sync2_c_found && self.sync2_cinv_found
-                        && self.count == self.sync2_c_pos + SYNC2_HALF;
+                        && self.sync2_cinv_pos.checked_sub(self.sync2_c_pos) == Some(SYNC2_HALF)
+                        && self.sync2_cinv_pos == SYNC2_SYMBOLS as u16 - 1;
                     let c_only = self.sync2_c_found && !self.sync2_cinv_found
                         && self.sync2_c_errors <= 1 && self.sync2_c_pos + 1 == SYNC2_HALF;
                     if paired || c_only {
@@ -394,6 +396,7 @@ impl Frame {
                     if self.count >= 16 && errors <= 2 {
                         if debug { stats.sync2_late = stats.sync2_late.saturating_add(1); }
                         self.sync2_cinv_found = true;
+                        self.sync2_cinv_pos = self.count;
                         self.enter_data();
                         return false;
                     }
