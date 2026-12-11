@@ -783,29 +783,29 @@ fn for_each_soft_candidate(
     let quality = |bit: usize| -> u8 {
         (confidence[word * 8 + (bit >> 2)] >> ((bit & 3) * 2)) & 3
     };
-    let mut weakest = [0usize; 4];
+    let mut weakest = [0u8; 4];
     let mut weak_count = 0usize;
     for bit in 0..32 {
         let q = quality(bit);
         let mut at = weak_count.min(weakest.len() - 1);
-        while at > 0 && quality(weakest[at - 1]) > q {
+        while at > 0 && quality(weakest[at - 1] as usize) > q {
             if at < weakest.len() { weakest[at] = weakest[at - 1]; }
             at -= 1;
         }
         if weak_count < weakest.len() {
-            weakest[at] = bit;
+            weakest[at] = bit as u8;
             weak_count += 1;
-        } else if quality(weakest[weakest.len() - 1]) > q {
+        } else if quality(weakest[weakest.len() - 1] as usize) > q {
             weakest[at] = bit;
         }
     }
 
     if let Some((info, _)) = decode_word(raw) { visit(info); }
-    if weak_count == 0 || quality(weakest[0]) == 3 { return; }
+    if weak_count == 0 || quality(weakest[0] as usize) == 3 { return; }
     for a in 0..weak_count {
-        if let Some((info, _)) = decode_word(raw ^ (1 << weakest[a])) { visit(info); }
+        if let Some((info, _)) = decode_word(raw ^ (1u32 << weakest[a])) { visit(info); }
         for b in a + 1..weak_count {
-            if let Some((info, _)) = decode_word(raw ^ (1 << weakest[a]) ^ (1 << weakest[b])) {
+            if let Some((info, _)) = decode_word(raw ^ (1 << weakest[a]) ^ (1u32 << weakest[b])) {
                 visit(info);
             }
         }
