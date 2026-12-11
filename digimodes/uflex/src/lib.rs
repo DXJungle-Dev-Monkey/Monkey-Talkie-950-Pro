@@ -1118,6 +1118,7 @@ mod tests {
         let mut words = [0u32; WORDS];
         let mut good = [false; WORDS];
         let mut raw = [0u32; WORDS];
+        let mut confidence = [0xFF; WORDS * 8];
         let mut header = 3u32 << 11;
         let a = b'A' as u32;
         let b = b'B' as u32;
@@ -1134,8 +1135,11 @@ mod tests {
         words[6] = second;
         for wi in 4..=6 { good[wi] = true; }
         raw[4] = codeword(header);
-        raw[5] = codeword(first);
+        raw[5] = codeword(first) ^ (1 << 1) ^ (1 << 7) ^ (1 << 18);
         raw[6] = codeword(second);
+        for bit in [1usize, 7, 18] {
+            confidence[5 * 8 + (bit >> 2)] &= !(3 << ((bit & 3) * 2));
+        }
 
         let page = alpha_page(capcode, vector, &words, &good, &raw, &confidence).unwrap();
         assert_eq!(&page.text[..page.len as usize], b"ABC");
