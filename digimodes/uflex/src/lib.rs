@@ -1062,7 +1062,7 @@ mod tests {
             words[wi] = (b'1' as u32) | ((b'6' as u32) << 7) | ((b'9' as u32) << 14);
             good[wi] = true;
         }
-        let m = alpha_page(42, v, &words, &good).unwrap();
+        let m = alpha_page(42, v, &words, &good, &[0; WORDS]).unwrap();
         assert_eq!(m.capcode, 42);
         assert_eq!(m.len, 9);
         assert_eq!(&m.text[..9], b"169169169");
@@ -1165,7 +1165,7 @@ mod tests {
         good[5] = true;
         good[7] = true;
         let v = (5u32 << 4) | (4 << 14) | (4 << 7);
-        let m = alpha_page(1, v, &words, &good).unwrap();
+        let m = alpha_page(1, v, &words, &good, &[0; WORDS]).unwrap();
         assert_eq!(&m.text[..m.len as usize], b"AB???CDE");
     }
 
