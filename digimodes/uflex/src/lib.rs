@@ -774,34 +774,47 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
     }
     if ambiguous { None } else { best.or(base) }
 }
-fn alpha_checks_valid(header: u32, body: &[u32]) -> bool {
-    let mut sum = 0u32;
+fn alpha_candidate_word(words: &[u32; WORDS], index: usize, override_index: usize, override_word: u32) -> u32 {
+    if index == override_index { override_word } else { words[index] }
+}
+
+fn alpha_checks_valid(
+    words: &[u32; WORDS],
+    good: &[bool; WORDS],
+    start: usize,
+    end: usize,
+    override_index: usize,
+    override_word: u32,
+) -> bool {
+    for wi in start..end {
+        if !good[wi] && wi != override_index { return false; }
+    }
+
+    let header = alpha_candidate_word(words, start, override_index, override_word);
     let h = header & !0x3FF;
-    sum += h & 0xFF;
-    sum += (h >> 8) & 0xFF;
-    sum += (h >> 16) & 0x1F;
-    for &word in body {
-        sum += word & 0xFF;
-        sum += (word >> 8) & 0xFF;
-        sum += (word >> 16) & 0x1F;
+    let mut sum = (h & 0xFF) + ((h >> 8) & 0xFF) + ((h >> 16) & 0x1F);
+    for wi in start + 1..end {
+        let word = alpha_candidate_word(words, wi, override_index, override_word);
+        sum += (word & 0xFF) + ((word >> 8) & 0xFF) + ((word >> 16) & 0x1F);
     }
     if header & 0x3FF != (!sum & 0x3FF) { return false; }
 
     if (header >> 11) & 3 == 3 {
-        let Some((&first, rest)) = body.split_first() else { return false; };
+        if start + 1 >= end { return false; }
+        let first = alpha_candidate_word(words, start + 1, override_index, override_word);
         let mut signature_sum = 0u32;
-        let signature = first & 0x7F;
         for shift in [7, 14] {
             let ch = (first >> shift) & 0x7F;
             if ch != 3 { signature_sum += ch; }
         }
-        for &word in rest {
+        for wi in start + 2..end {
+            let word = alpha_candidate_word(words, wi, override_index, override_word);
             for shift in [0, 7, 14] {
                 let ch = (word >> shift) & 0x7F;
                 if ch != 3 { signature_sum += ch; }
             }
         }
-        if signature != (!signature_sum & 0x7F) { return false; }
+        if first & 0x7F != (!signature_sum & 0x7F) { return false; }
     }
     true
 }
@@ -810,46 +823,30 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
     let header_index = ((vector >> 7) & 0x7F) as usize;
     let word_count = ((vector >> 14) & 0x7F) as usize;
     if word_count == 0 || header_index + word_count > WORDS { return None; }
+    let page_end = header_index + word_count;
 
     // FLEX alpha messages carry two protocol checks in addition to BCH:
     // the 10-bit K checksum and, on the initial fragment, a 7-bit signature.
     // If the soft Chase choice fails them, try the ordinary BCH result for
     // each word individually. Accept only one unique one-word repair satisfying
     // both checks; this uses protocol redundancy, never a language dictionary.
-    let mut selected = *words;
-    let mut selected_good = *good;
-    let page_end = header_index + word_count;
-    let baseline_good = (header_index..page_end).all(|wi| selected_good[wi]);
-    let baseline_valid = baseline_good
-        && alpha_checks_valid(selected[header_index], &selected[header_index + 1..page_end]);
-    if !baseline_valid {
+    let mut repair_index = WORDS;
+    let mut repair_word = 0u32;
+    if !alpha_checks_valid(words, good, header_index, page_end, WORDS, 0) {
         let mut solutions = 0u8;
-        let mut repair_index = usize::MAX;
-        let mut repair_word = 0u32;
         for wi in header_index..page_end {
             let Some((candidate, _)) = decode_word(raw[wi]) else { continue; };
-            if selected_good[wi] && candidate == selected[wi] { continue; }
-            let old_word = selected[wi];
-            let old_good = selected_good[wi];
-            selected[wi] = candidate;
-            selected_good[wi] = true;
-            let valid = (header_index..page_end).all(|i| selected_good[i])
-                && alpha_checks_valid(selected[header_index], &selected[header_index + 1..page_end]);
-            if valid {
+            if good[wi] && candidate == words[wi] { continue; }
+            if alpha_checks_valid(words, good, header_index, page_end, wi, candidate) {
                 solutions = solutions.saturating_add(1);
                 repair_index = wi;
                 repair_word = candidate;
             }
-            selected[wi] = old_word;
-            selected_good[wi] = old_good;
         }
-        if solutions == 1 {
-            selected[repair_index] = repair_word;
-            selected_good[repair_index] = true;
-        }
+        if solutions != 1 { repair_index = WORDS; }
     }
 
-    let header = selected[header_index];
+    let header = alpha_candidate_word(words, header_index, repair_index, repair_word);
     let first_fragment = (header >> 11) & 3 == 3;
     let start = header_index + 1;
     let count = word_count - 1;
@@ -858,10 +855,12 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
     for (k, wi) in (start..start + count).enumerate() {
         // Keep word positions even when BCH cannot repair a word. Breaking here
         // made every later character disappear and looked like a short message.
+        let word_good = good[wi] || wi == repair_index;
+        let word = alpha_candidate_word(words, wi, repair_index, repair_word);
         for c in 0..3 {
             if k == 0 && c == 0 && first_fragment { continue; }
-            let ch = if selected_good[wi] {
-                ((selected[wi] >> (c * 7)) & 0x7F) as u8
+            let ch = if word_good {
+                ((word >> (c * 7)) & 0x7F) as u8
             } else {
                 b'?'
             };
@@ -880,7 +879,6 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
     }
     Some(out)
 }
-
 fn short_numeric(capcode: u32, vector: u32) -> Option<Message> {
     if (vector >> 7) & 3 != 0 { return None; }
     let mut out = Message { capcode, numeric: true, len: 0, text: [0; TEXT_MAX], fragment: 3, continuation: false, number: 0 };
