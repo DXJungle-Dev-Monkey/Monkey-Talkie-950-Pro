@@ -532,7 +532,7 @@ impl Frame {
             let message = match kind {
                 2 => short_numeric(capcode, vector),
                 3 | 4 | 7 => numeric_page(capcode, vector, kind, &self.decoded, &self.good),
-                5 => alpha_page(capcode, vector, &self.decoded, &self.good),
+                5 => alpha_page(capcode, vector, &self.decoded, &self.good, &self.words),
                 _ => None,
             };
             if message.is_none() && debug && matches!(kind, 2 | 3 | 4 | 5 | 7) { stats.invalid_page_vectors = stats.invalid_page_vectors.saturating_add(1); }
@@ -774,15 +774,85 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
     }
     if ambiguous { None } else { best.or(base) }
 }
-fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
-    let mut start = ((vector >> 7) & 0x7F) as usize;
-    let mut count = ((vector >> 14) & 0x7F) as usize;
-    if count == 0 || start >= WORDS || !good[start] { return None; }
-    let header = words[start];
+fn alpha_checks_valid(header: u32, body: &[u32]) -> bool {
+    let mut sum = 0u32;
+    let h = header & !0x3FF;
+    sum += h & 0xFF;
+    sum += (h >> 8) & 0xFF;
+    sum += (h >> 16) & 0x1F;
+    for &word in body {
+        sum += word & 0xFF;
+        sum += (word >> 8) & 0xFF;
+        sum += (word >> 16) & 0x1F;
+    }
+    if header & 0x3FF != (!sum & 0x3FF) { return false; }
+
+    if (header >> 11) & 3 == 3 {
+        let Some((&first, rest)) = body.split_first() else { return false; };
+        let mut signature_sum = 0u32;
+        let signature = first & 0x7F;
+        for shift in [7, 14] {
+            let ch = (first >> shift) & 0x7F;
+            if ch != 3 { signature_sum += ch; }
+        }
+        for &word in rest {
+            for shift in [0, 7, 14] {
+                let ch = (word >> shift) & 0x7F;
+                if ch != 3 { signature_sum += ch; }
+            }
+        }
+        if signature != (!signature_sum & 0x7F) { return false; }
+    }
+    true
+}
+
+fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS], raw: &[u32; WORDS]) -> Option<Message> {
+    let header_index = ((vector >> 7) & 0x7F) as usize;
+    let word_count = ((vector >> 14) & 0x7F) as usize;
+    if word_count == 0 || header_index + word_count > WORDS { return None; }
+
+    // FLEX alpha messages carry two protocol checks in addition to BCH:
+    // the 10-bit K checksum and, on the initial fragment, a 7-bit signature.
+    // If the soft Chase choice fails them, try the ordinary BCH result for
+    // each word individually. Accept only one unique one-word repair satisfying
+    // both checks; this uses protocol redundancy, never a language dictionary.
+    let mut selected = *words;
+    let mut selected_good = *good;
+    let page_end = header_index + word_count;
+    let baseline_good = (header_index..page_end).all(|wi| selected_good[wi]);
+    let baseline_valid = baseline_good
+        && alpha_checks_valid(selected[header_index], &selected[header_index + 1..page_end]);
+    if !baseline_valid {
+        let mut solutions = 0u8;
+        let mut repair_index = usize::MAX;
+        let mut repair_word = 0u32;
+        for wi in header_index..page_end {
+            let Some((candidate, _)) = decode_word(raw[wi]) else { continue; };
+            if selected_good[wi] && candidate == selected[wi] { continue; }
+            let old_word = selected[wi];
+            let old_good = selected_good[wi];
+            selected[wi] = candidate;
+            selected_good[wi] = true;
+            let valid = (header_index..page_end).all(|i| selected_good[i])
+                && alpha_checks_valid(selected[header_index], &selected[header_index + 1..page_end]);
+            if valid {
+                solutions = solutions.saturating_add(1);
+                repair_index = wi;
+                repair_word = candidate;
+            }
+            selected[wi] = old_word;
+            selected_good[wi] = old_good;
+        }
+        if solutions == 1 {
+            selected[repair_index] = repair_word;
+            selected_good[repair_index] = true;
+        }
+    }
+
+    let header = selected[header_index];
     let first_fragment = (header >> 11) & 3 == 3;
-    start += 1;
-    count -= 1;
-    if start + count > WORDS { return None; }
+    let start = header_index + 1;
+    let count = word_count - 1;
     let mut out = Message { capcode, numeric: false, len: 0, text: [0; TEXT_MAX], fragment: ((header >> 11) & 3) as u8, continuation: (header >> 10) & 1 != 0, number: ((header >> 13) & 0x3F) as u8 };
     let mut ended = false;
     for (k, wi) in (start..start + count).enumerate() {
@@ -790,8 +860,8 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
         // made every later character disappear and looked like a short message.
         for c in 0..3 {
             if k == 0 && c == 0 && first_fragment { continue; }
-            let ch = if good[wi] {
-                ((words[wi] >> (c * 7)) & 0x7F) as u8
+            let ch = if selected_good[wi] {
+                ((selected[wi] >> (c * 7)) & 0x7F) as u8
             } else {
                 b'?'
             };
@@ -996,6 +1066,36 @@ mod tests {
         assert_eq!(m.capcode, 42);
         assert_eq!(m.len, 9);
         assert_eq!(&m.text[..9], b"169169169");
+    }
+
+    #[test]
+    fn alpha_checksums_recover_a_wrong_soft_chase_word() {
+        let capcode = 42;
+        let vector = (5u32 << 4) | (3 << 14) | (4 << 7);
+        let mut words = [0u32; WORDS];
+        let mut good = [false; WORDS];
+        let mut raw = [0u32; WORDS];
+        let mut header = 3u32 << 11;
+        let a = b'A' as u32;
+        let b = b'B' as u32;
+        let c = b'C' as u32;
+        let signature = (!(a + b + c)) & 0x7F;
+        let first = signature | (a << 7) | (b << 14);
+        let second = c | (3 << 7) | (3 << 14);
+        let sum = (header & 0xFF) + ((header >> 8) & 0xFF) + ((header >> 16) & 0x1F)
+            + (first & 0xFF) + ((first >> 8) & 0xFF) + ((first >> 16) & 0x1F)
+            + (second & 0xFF) + ((second >> 8) & 0xFF) + ((second >> 16) & 0x1F);
+        header |= (!sum) & 0x3FF;
+        words[4] = header;
+        words[5] = first ^ (1 << 7) ^ (1 << 8); // soft choice changed A; raw still carries A
+        words[6] = second;
+        for wi in 4..=6 { good[wi] = true; }
+        raw[4] = codeword(header);
+        raw[5] = codeword(first);
+        raw[6] = codeword(second);
+
+        let page = alpha_page(capcode, vector, &words, &good, &raw).unwrap();
+        assert_eq!(&page.text[..page.len as usize], b"ABC");
     }
 
     #[test]
