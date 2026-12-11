@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/publish-tested-release.yml"
       - "release/monkey-version.json"
+      - "Cargo.lock"
   workflow_dispatch:
 
 permissions:
