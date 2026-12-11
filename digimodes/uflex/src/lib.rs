@@ -532,7 +532,7 @@ impl Frame {
             let message = match kind {
                 2 => short_numeric(capcode, vector),
                 3 | 4 | 7 => numeric_page(capcode, vector, kind, &self.decoded, &self.good),
-                5 => alpha_page(capcode, vector, &self.decoded, &self.good, &self.words),
+                5 => alpha_page(capcode, vector, &self.decoded, &self.good, &self.words, &self.confidence),
                 _ => None,
             };
             if message.is_none() && debug && matches!(kind, 2 | 3 | 4 | 5 | 7) { stats.invalid_page_vectors = stats.invalid_page_vectors.saturating_add(1); }
@@ -774,6 +774,44 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
     }
     if ambiguous { None } else { best.or(base) }
 }
+fn for_each_soft_candidate(
+    raw: u32,
+    confidence: &[u8; WORDS * 8],
+    word: usize,
+    mut visit: impl FnMut(u32),
+) {
+    let quality = |bit: usize| -> u8 {
+        (confidence[word * 8 + (bit >> 2)] >> ((bit & 3) * 2)) & 3
+    };
+    let mut weakest = [0usize; 4];
+    let mut weak_count = 0usize;
+    for bit in 0..32 {
+        let q = quality(bit);
+        let mut at = weak_count.min(weakest.len() - 1);
+        while at > 0 && quality(weakest[at - 1]) > q {
+            if at < weakest.len() { weakest[at] = weakest[at - 1]; }
+            at -= 1;
+        }
+        if weak_count < weakest.len() {
+            weakest[at] = bit;
+            weak_count += 1;
+        } else if quality(weakest[weakest.len() - 1]) > q {
+            weakest[at] = bit;
+        }
+    }
+
+    if let Some((info, _)) = decode_word(raw) { visit(info); }
+    if weak_count == 0 || quality(weakest[0]) == 3 { return; }
+    for a in 0..weak_count {
+        if let Some((info, _)) = decode_word(raw ^ (1 << weakest[a])) { visit(info); }
+        for b in a + 1..weak_count {
+            if let Some((info, _)) = decode_word(raw ^ (1 << weakest[a]) ^ (1 << weakest[b])) {
+                visit(info);
+            }
+        }
+    }
+}
+
 fn alpha_candidate_word(words: &[u32; WORDS], index: usize, override_index: usize, override_word: u32) -> u32 {
     if index == override_index { override_word } else { words[index] }
 }
@@ -819,7 +857,14 @@ fn alpha_checks_valid(
     true
 }
 
-fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS], raw: &[u32; WORDS]) -> Option<Message> {
+fn alpha_page(
+    capcode: u32,
+    vector: u32,
+    words: &[u32; WORDS],
+    good: &[bool; WORDS],
+    raw: &[u32; WORDS],
+    confidence: &[u8; WORDS * 8],
+) -> Option<Message> {
     let header_index = ((vector >> 7) & 0x7F) as usize;
     let word_count = ((vector >> 14) & 0x7F) as usize;
     if word_count == 0 || header_index + word_count > WORDS { return None; }
@@ -827,21 +872,21 @@ fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WOR
 
     // FLEX alpha messages carry two protocol checks in addition to BCH:
     // the 10-bit K checksum and, on the initial fragment, a 7-bit signature.
-    // If the soft Chase choice fails them, try the ordinary BCH result for
-    // each word individually. Accept only one unique one-word repair satisfying
-    // both checks; this uses protocol redundancy, never a language dictionary.
+    // If the soft Chase choice fails them, search the bounded soft candidates
+    // and accept only one unique one-word repair satisfying both checks.
     let mut repair_index = WORDS;
     let mut repair_word = 0u32;
     if !alpha_checks_valid(words, good, header_index, page_end, WORDS, 0) {
         let mut solutions = 0u8;
         for wi in header_index..page_end {
-            let Some((candidate, _)) = decode_word(raw[wi]) else { continue; };
-            if good[wi] && candidate == words[wi] { continue; }
-            if alpha_checks_valid(words, good, header_index, page_end, wi, candidate) {
+            for_each_soft_candidate(raw[wi], confidence, wi, |candidate| {
+                if good[wi] && candidate == words[wi] { return; }
+                if !alpha_checks_valid(words, good, header_index, page_end, wi, candidate) { return; }
+                if repair_index == wi && repair_word == candidate { return; }
                 solutions = solutions.saturating_add(1);
                 repair_index = wi;
                 repair_word = candidate;
-            }
+            });
         }
         if solutions != 1 { repair_index = WORDS; }
     }
@@ -1060,7 +1105,7 @@ mod tests {
             words[wi] = (b'1' as u32) | ((b'6' as u32) << 7) | ((b'9' as u32) << 14);
             good[wi] = true;
         }
-        let m = alpha_page(42, v, &words, &good, &[0; WORDS]).unwrap();
+        let m = alpha_page(42, v, &words, &good, &[0; WORDS], &[0xFF; WORDS * 8]).unwrap();
         assert_eq!(m.capcode, 42);
         assert_eq!(m.len, 9);
         assert_eq!(&m.text[..9], b"169169169");
@@ -1092,7 +1137,7 @@ mod tests {
         raw[5] = codeword(first);
         raw[6] = codeword(second);
 
-        let page = alpha_page(capcode, vector, &words, &good, &raw).unwrap();
+        let page = alpha_page(capcode, vector, &words, &good, &raw, &confidence).unwrap();
         assert_eq!(&page.text[..page.len as usize], b"ABC");
     }
 
@@ -1163,7 +1208,7 @@ mod tests {
         good[5] = true;
         good[7] = true;
         let v = (5u32 << 4) | (4 << 14) | (4 << 7);
-        let m = alpha_page(1, v, &words, &good, &[0; WORDS]).unwrap();
+        let m = alpha_page(1, v, &words, &good, &[0; WORDS], &[0xFF; WORDS * 8]).unwrap();
         assert_eq!(&m.text[..m.len as usize], b"AB???CDE");
     }
 
