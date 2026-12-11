@@ -649,59 +649,12 @@ fn encode_word(info: u32) -> u32 {
 /// It toggles only the four least reliable received bits, singly and in pairs.
 /// A candidate must be a valid BCH word and the unique minimum weighted match;
 /// ambiguous words remain erasures instead of becoming guessed text.
-fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) -> Option<(u32, u8)> {
-    let base = decode_word(raw);
-    // Preserve a standard BCH decode (up to two corrected bits). Soft Chase is
-    // only a fallback for words BCH cannot repair; otherwise a lower-confidence
-    // alternative codeword could replace an already valid result.
-    if let Some(decoded) = base { return Some(decoded); }
-    let quality = |bit: usize| -> u8 {
-        (confidence[word * 8 + (bit >> 2)] >> ((bit & 3) * 2)) & 3
-    };
-    let mut weakest = [0usize; 4];
-    let mut weak_count = 0usize;
-    for bit in 0..32 {
-        let q = quality(bit);
-        let mut at = weak_count.min(weakest.len() - 1);
-        while at > 0 && quality(weakest[at - 1]) > q {
-            if at < weakest.len() { weakest[at] = weakest[at - 1]; }
-            at -= 1;
-        }
-        if weak_count < weakest.len() {
-            weakest[at] = bit;
-            weak_count += 1;
-        } else if quality(weakest[weakest.len() - 1]) > q {
-            weakest[at] = bit;
-        }
-    }
-    if quality(weakest[0]) == 3 { return base; }
-
-    let mut best: Option<(u32, u8)> = None;
-    let mut best_cost = u8::MAX;
-    let mut ambiguous = false;
-    let mut try_candidate = |candidate: u32| {
-        let Some((info, _)) = decode_word(candidate) else { return; };
-        let valid = upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits();
-        let mut cost = 0u8;
-        for bit in 0..32 {
-            if (raw ^ valid) & (1 << bit) != 0 { cost += quality(bit) + 1; }
-        }
-        match best {
-            None => { best = Some((info, 3)); best_cost = cost; ambiguous = false; }
-            Some((_, _)) if cost < best_cost => { best = Some((info, 3)); best_cost = cost; ambiguous = false; }
-            Some((old_info, _)) if cost == best_cost && info != old_info => ambiguous = true,
-            _ => {}
-        }
-    };
-    if base.is_some() { try_candidate(raw); }
-    for a in 0..weak_count {
-        try_candidate(raw ^ (1 << weakest[a]));
-        for b in a + 1..weak_count {
-            try_candidate(raw ^ (1 << weakest[a]) ^ (1 << weakest[b]));
-        }
-    }
-    if ambiguous { None } else { best.or(base) }
+fn decode_word_confident(raw: u32, _confidence: &[u8; WORDS * 8], _word: usize) -> Option<(u32, u8)> {
+    // Diagnostic A/B build: trust ordinary BCH only, and leave all other words
+    // as erasures. This isolates whether Chase fallback guesses corrupt payloads.
+    decode_word(raw)
 }
+
 fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
     let mut start = ((vector >> 7) & 0x7F) as usize;
     let mut count = ((vector >> 14) & 0x7F) as usize;
@@ -1059,19 +1012,15 @@ mod tests {
     }
 
     #[test]
-    fn confidence_guided_bch_recovers_three_and_four_weak_bit_errors() {
+    fn no_chase_build_matches_standard_bch_result() {
         for bad_bits in [&[1usize, 7, 18][..], &[2usize, 10, 11, 30][..]] {
             let info = 0x15A_2B3u32;
             let mut raw = codeword(info);
-            let mut confidence = [0xFF; WORDS * 8]; // high confidence by default
-            for &bit in bad_bits {
-                raw ^= 1 << bit;
-                let i = bit >> 2;
-                let shift = (bit & 3) * 2;
-                confidence[i] &= !(3 << shift); // mark errors as least reliable
-            }
-            assert_eq!(decode_word_confident(raw, &confidence, 0).map(|v| v.0), Some(info));
+            let mut confidence = [0x00; WORDS * 8];
+            for &bit in bad_bits { raw ^= 1 << bit; }
+            assert_eq!(decode_word_confident(raw, &confidence, 0), decode_word(raw));
+            confidence.fill(0xFF);
+            assert_eq!(decode_word_confident(raw, &confidence, 0), decode_word(raw));
         }
     }
-
 }
