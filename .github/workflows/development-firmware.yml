@@ -27,6 +27,7 @@ jobs:
         run: |
           python3 -m unittest tools/test_ffw.py
           node --test docs/test/flasher-utils.test.mjs
+          cargo metadata --format-version 1 -Zbuild-std=core -Zbuild-std-features=optimize_for_size --filter-platform thumbv7em-none-eabihf > /dev/null
           cargo test --locked
           cargo test -p uflex --locked
       - name: Install build tools
