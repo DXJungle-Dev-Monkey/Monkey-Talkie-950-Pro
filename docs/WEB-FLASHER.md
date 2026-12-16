@@ -37,3 +37,7 @@ For the first deployment, set **Repository Settings → Pages → Build and depl
 ## Upstream source and licensing
 
 The browser flasher uses the Ferrite Console core's WebAssembly build for `.ffw` parsing, flash-frame generation, link framing, signature checks and protected SPI-range validation. Its exact source revision and license are carried under `docs/vendor/ferrite-core/` in the deployed Pages artifact. Upstream: [Ferrite Console](https://github.com/FerriteFW/console), PolyForm Noncommercial license.
+
+## Current stable release
+
+As of 2026-12-16, the latest stable release is Monkey Talkie v1.0.5 based on Ferrite 0.9.15. The Pages workflow packages the latest stable release automatically for the web flasher; development artifacts are not used there.
