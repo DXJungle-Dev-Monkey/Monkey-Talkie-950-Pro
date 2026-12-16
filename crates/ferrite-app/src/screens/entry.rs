@@ -62,7 +62,7 @@ pub enum FreqSet {
     RangeEnd(u8),
 }
 
-crate::screens::shared::mix_variants!(FreqSet { Aprs, Pager, RangeStart(n), RangeEnd(n) });
+crate::screens::shared::mix_variants!(FreqSet { Aprs, Pager, RangeStart(n), RangeEnd(n), P2000 });
 
 impl FreqSet {
     /// The settings among them (not a store's record): [`FreqSet::set`] without the store, for the terminal.

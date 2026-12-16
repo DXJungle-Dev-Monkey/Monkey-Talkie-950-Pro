@@ -56,7 +56,7 @@ pub enum TextFor {
     ReplyTo,
 }
 
-crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), GridFixed, GridWaypoint, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo });
+crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), GridFixed, GridWaypoint, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo, P2000Capcode });
 
 /// What a text takes: any text, a channel name (the name set, CHAN-31), capitals and digits (a callsign, a grid
 /// square), digits only, or a path (capitals and digits with # typing the comma between entries).
