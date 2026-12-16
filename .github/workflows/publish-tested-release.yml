@@ -108,7 +108,7 @@ jobs:
           cat > target/out/release-notes.md <<EOF
           Monkey Talkie v$version, based on Ferrite v$ferrite.
 
-          This is the DX Jungle firmware build based on Ferrite 0.9.12, with the P2000 FLEX receiver and DX Jungle changes. Ferrite 0.9.12 adds configurable BK4829 voice filters, APRS on 70 cm with smart beacon presets, talk permit tones, a dim display setting, and updates to SSTV, ACARS and scan behavior. P2000 FLEX remains experimental; message decoding reliability is still under evaluation.
+          This is the DX Jungle firmware based on Ferrite 0.9.15, with the P2000 FLEX receiver and DX Jungle changes. Ferrite 0.9.15 adds separate speaker mic gain, receive FM noise gating, configurable permit volume and scan behavior that uses detected CTCSS/DCS tones. It also updates APRS GPS handling and APRS/ACARS link behavior. P2000 FLEX remains experimental; message decoding reliability is still under evaluation.
 
           The FFW is unsigned. The web flasher verifies its metadata, SHA-256, radio model, firmware layout and protected memory ranges before writing.
           EOF
