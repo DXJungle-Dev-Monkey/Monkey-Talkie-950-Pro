@@ -192,7 +192,7 @@ macro_rules! settings_fields {
             msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el,
             decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool,
             theme_color, air_freq, p2000_mode, p2000_freq, p2000_cap, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
-            tx_hpf, preemph, rx_hpf, deemph,
+            tx_hpf, preemph, rx_hpf, deemph, spk_gain, permit_vol, rx_gate,
         } }
     };
 }
@@ -415,11 +415,18 @@ unsafe fn table_load(base: *mut u8, dflt: *const u8, t: &[Field], r: &mut dyn So
 #[cfg(test)]
 pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 
-/// KEY-7.7, DISP-15.8, DISP-15.9, SND-15: the bytes after the talk permit (0 9 1 4's PTT B, 0 7 4 6's Dim, 0 7 4 7's
-/// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each: a test that cuts a record to an older one's length
-/// cuts these too.
+/// KEY-7.7, DISP-15.8, DISP-15.9, SND-15, VOX-15.4, and 0.9.15's settings bytes after the talk permit. A test that
+/// cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915;
+
+/// VOX-15.4: Speaker mic gain, one byte after the audio filters.
+#[cfg(test)]
+pub(crate) const SPK_GAIN_BYTES: usize = 1;
+
+/// 0.9.15: permit volume and receive noise gate, one byte each after speaker mic gain.
+#[cfg(test)]
+pub(crate) const BYTES_0915: usize = 2;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -937,7 +944,7 @@ mod tests {
         let mut b = App::new(leak(true), alert());
         b.restore_state(&mut SliceSource(&v.0), &store);
         assert_eq!(b.active, 2);
-        assert!(b.out.q.len() <= 24, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len());
+        assert!(b.out.q.len() <= 25, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len());
         assert_eq!(boot_cmds(&mut b)[0], Some(2), "MODE-6.5: the saved active slot reaches the Radio task");
     }
 
