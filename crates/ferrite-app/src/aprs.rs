@@ -687,7 +687,9 @@ impl App {
     /// nothing; [`crate::aprs_live::Sending::may_send`] checks a waiting frame against it again (APRS-10.1).
     pub fn aprs_sending(&self) -> crate::aprs_live::Sending {
         use crate::aprs_live::Sending;
-        if self.aprs_on() {
+        if self.pin_locked() {
+            Sending::Nothing // PIN-11 (ferrite#604): no beacon, ack or digipeat before the power-on PIN is right
+        } else if self.aprs_on() {
             Sending::All
         } else if self.beacons_on() {
             Sending::Beacons
@@ -836,7 +838,7 @@ impl App {
             let _ = uwrite!(b, "C held by {}", h.name());
             self.show_toast(b"APRS mode off", b.as_bytes(), false); // KISS-9, APRS-29
         } else {
-            self.show_toast(b"APRS mode off", b"slot C restored", false);
+            self.toast_t(b"APRS mode off", txt!("slot C restored"));
         }
     }
 
@@ -873,7 +875,7 @@ impl App {
                 self.show_toast(b"Tracker on", b.as_bytes(), false);
             }
             3 => self.show_toast(b"KISS on", crate::settings::KISS_VIA[(port as usize).saturating_sub(1) % 2].as_bytes(), false),
-            0 if was == 4 => self.show_toast(b"Pager off", b"slot C restored", false),
+            0 if was == 4 => self.toast_t(b"Pager off", txt!("slot C restored")),
             4 => {
                 // DEC-20: what Pager took C from
                 let mut b = Buf::<28>::new();
@@ -1087,7 +1089,7 @@ impl App {
             self.c_follow();
             match self.aprs_holder() {
                 Some(h) => self.show_toast(b"Slot C held by", h.name().as_bytes(), false),
-                None => self.show_toast(b"Slot C", b"restored", false),
+                None => self.toast_t(b"Slot C", txt!("restored")),
             }
         }
         if self.aprs_st & DIRTY != 0 {

@@ -844,7 +844,7 @@ fn fonts_cover_group_b() {
     ];
     for src in sources {
         for s in string_literals(src) {
-            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && *c != '\n') {
+            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && !['\n', '\0'].contains(c)) {
                 assert!(UI_12.has(c) && UI_12B.has(c), "{c:?} in {s:?} is not in the text fonts");
             }
         }
@@ -1467,6 +1467,28 @@ fn burst_and_dtmf_while_keyed() {
 
 /// WATCH-16: unkeying pauses watch for 30 s of quiet (nicFW's MultiWatch does the same); a key press ends the
 /// pause; a longer # pause isn't shortened.
+/// WATCH-16.3 (ferrite#555): after PTT B (A active), a reply on B keeps watch paused, as one on the active slot
+/// does: the pause counts quiet on the slot that transmitted too. Before, only A's squelch renewed it, and the
+/// reply on B went unheard once the 30 s ran out mid-call.
+#[test]
+fn pause_after_ptt_b_waits_for_quiet_on_b() {
+    let mut t = ready();
+    let s = store();
+    t.app.key_down(Key::Ptt(1), t.t, &s);
+    t.t += 50;
+    t.app.tick(t.t, &t.live, &s);
+    t.cmds();
+    t.app.key_up(Key::Ptt(1), t.t, &s);
+    t.t += 50;
+    t.app.tick(t.t, &t.live, &s);
+    assert!(t.cmds().contains(&RadioCmd::PauseWatch(crate::TX_PAUSE_S)), "paused after PTT B");
+    // 26 s on, B receives the reply: the pause is renewed
+    t.t += 26_000;
+    t.live.slots[1].squelch_open = true;
+    t.app.tick(t.t, &t.live, &s);
+    assert!(t.cmds().contains(&RadioCmd::PauseWatch(crate::TX_PAUSE_S)), "a reply on B renews the pause");
+}
+
 #[test]
 fn watch_waits_after_transmit() {
     let mut t = ready();
@@ -2610,7 +2632,7 @@ fn bluetooth_icon_on_and_connected() {
         let mut fb = FrameBuffer::new();
         t.app.status_bar(&t.live, dev).draw(&mut fb, None);
         let bg = ferrite_ui::theme::map(BG);
-        (194..210)
+        (184..200) // SBAR-9.2: left of the 26 px battery (it starts at 202)
             .flat_map(|x| (2..18).map(move |y| (x, y)))
             .filter(|&(x, y)| c.map_or(fb.at(x, y) != bg, |c| fb.at(x, y) == ferrite_ui::theme::map(c)))
             .count()
@@ -2808,6 +2830,37 @@ fn dtmf_heard_keeps_the_rx_border() {
     t.live.slots[0].dtmf = d;
     t.wait(100);
     assert!(line_of(&t, "card A").contains("hint=\"DTMF 4\""), "{}", line_of(&t, "card A"));
+    assert_eq!(border(&mut t), green, "DTMF shown while receiving: still green");
+    t.live.slots[0].squelch_open = false;
+    t.wait(100);
+    assert_ne!(border(&mut t), green, "the carrier gone: not green");
+}
+
+/// DEC-6.1.1 (ferrite#552): the watch + activity layout's three cards (MENU 0 7 2) the same: a card not active,
+/// receiving with DTMF digits shown, keeps the green border while the squelch is open.
+#[test]
+fn dtmf_heard_keeps_the_rx_border_in_the_activity_layout() {
+    use ferrite_ui::fb::FrameBuffer;
+    let mut t = T::new();
+    t.app.set.layout = 2;
+    t.app.set_watch(2);
+    t.app.active = 2; // A not active: its border shows the state
+    t.live.slots[0].squelch_open = true;
+    t.wait(100);
+    let border = |t: &mut T| {
+        let mut fb = FrameBuffer::new();
+        t.app.drawn.screen = None;
+        t.render(&mut fb);
+        let (y, h) = (25, 76); // card A of the three (layouts::activity)
+        fb.px[((y + h / 2) * 240 + 6) as usize]
+    };
+    let green = ferrite_ui::gfx::GREEN;
+    assert_eq!(border(&mut t), green, "receiving: green");
+    let mut d = ferrite_core::dtmfrx::Heard::NONE;
+    d.push(3);
+    t.live.slots[0].dtmf = d;
+    t.wait(100);
+    assert_eq!(t.app.state(0, &t.live).0, "DTMF");
     assert_eq!(border(&mut t), green, "DTMF shown while receiving: still green");
     t.live.slots[0].squelch_open = false;
     t.wait(100);

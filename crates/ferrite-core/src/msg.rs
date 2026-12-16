@@ -307,12 +307,6 @@ pub enum BroadcastCmd {
     Seek { up: bool },
 }
 
-/// To the Storage task: the only one that touches the SPI flash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StorageCmd {
-    SaveSettings,
-}
-
 /// A SAME header the decoder heard (DSP task to the UI task, which raises the alert: WX-4, WX-5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SameDecoded {
@@ -570,7 +564,7 @@ pub enum DebugReq {
     /// TERM-29.4 (a bench test, the fox-hunt measurement): the slots received on the other band's chip, set
     /// (`Some(mask)`, 0 none) or only asked (`None`). RAM only. Answered with [`DebugAns::Swap`].
     Swap(Option<u8>),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-45 (decision 318, a bench test): 4FSK from the keyed chip's tone generator, the mic off; the Radio task
     /// runs it at once (Dry TX on, keyed only). Answered with [`DebugAns::SynthFsk`].
     SynthFsk(crate::synthfsk::Cfg),
@@ -588,7 +582,7 @@ pub enum DebugReq {
     /// TERM-44 (decision 315, a bench test): the receive level meter on (zeroed), off, or only asked (`None`).
     /// Answered with [`DebugAns::Meter`].
     Meter(Option<bool>),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-43 (decision 305, a bench test): the BK4829's FSK modem. Answered with [`DebugAns::Fsk`].
     Fsk(crate::fskbench::Ask),
 }
@@ -767,7 +761,7 @@ pub enum DebugAns {
     #[cfg(feature = "bench")]
     /// TERM-29.4: the slots on the other band's chip now.
     Swap(u8),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-45: what the tone-generator 4FSK run did.
     SynthFsk(crate::synthfsk::Report),
     #[cfg(feature = "bench")]
@@ -779,7 +773,7 @@ pub enum DebugAns {
     #[cfg(feature = "bench")]
     /// TERM-44: the receive level meter's state and its bins.
     Meter(crate::rxmeter::Report),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-43: the FSK modem test's state and counts.
     Fsk(crate::fskbench::Report),
     /// Not done, and why.
@@ -1063,6 +1057,10 @@ pub struct Device {
     pub stack_free: u32,
     /// SELF-9.2: the statics' bytes (fixed at build time), 0 unknown (the simulators).
     pub ram_statics: u32,
+    /// DEC-7.2: the longest gap between the chip decoders' turns (SAME, the pager, DTMF) in the last 10 s, ms, while
+    /// one of them has a chip (0: none in that window). Over about 90 ms (the pager at 1200 baud), the BK4829's 8-word
+    /// FIFO overflowed and words were lost: the UI tests check it while sounds play.
+    pub decoder_gap_ms: u32,
     /// SELF-9.1: the share of the last 10 s the MCU was awake, %; None until the first 10 s.
     pub cpu_pct: Option<u8>,
     /// SELF-9.3: over the same 10 s, the share awake at 24 MHz and at the build's speed (None when it spent under
@@ -1078,14 +1076,17 @@ pub struct Device {
     /// squelch opening to the capture running, ms (PWR-26.9.1); then the AFSK captures started and the times the
     /// demodulator heard 1200-baud data, the capture halves lost, the longest wait for and work on a half, and the
     /// longest run of the Radio and input executors above it while capturing, us, and their runs over 1.5 ms; the last
-    /// capture's squelch lag, tick period and first data, ms (APRS-56.4): the readback's `decode` line.
-    pub decode: [u32; 18],
+    /// capture's squelch lag, tick period and first data, ms (APRS-56.4); last, in every build, the captures found
+    /// dead and started again (APRS-56.7): the readback's `decode` line.
+    pub decode: [u32; 19],
     /// SAFE-8.2 (decision 364): what this start follows: 0 an ordinary start, 1 a hang (the watchdog), else the
     /// fault's address (the high bit set when unknown); and the restarts in a row. The readback's `restart` line.
     pub restart: [u32; 2],
     /// SAFE-8.4 (decision 547): after a hang, where it was ([`crate::hangmark`]'s four bytes); None after any other
     /// start, or when the record didn't survive (the bootloader's RAM). The readback's `restart` line.
     pub hung_at: Option<u32>,
+    /// SAFE-8.4 (#559): with a hang at `ui.draw.render`, the bands the redraw had sent (the readback's `band=`).
+    pub hung_band: u32,
     /// A speaker mic is in the side connector (SND-12, [`crate::acc`]): the Status page shows it.
     pub spkmic: bool,
     /// This build can transmit (`--features tx`).
