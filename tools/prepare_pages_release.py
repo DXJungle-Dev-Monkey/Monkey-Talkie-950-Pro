@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "releases"
 OWNER_REPO = "DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro"
 RELEASES_API = f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page=100"
-TAG = re.compile(r"^monkey-v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$")
+TAG = re.compile(r"^monkey-v(0|[1-9]\d*)\\.(0|[1-9]\d*)\\.(0|[1-9]\d*)$")
 # Temporarily keep the 2026-12-16 release out of the web flasher while its update
 # procedure is investigated. The release remains available on GitHub.
 WITHDRAWN_RELEASE_TAGS = {"monkey-v1.0.5"}
@@ -111,7 +111,7 @@ def main():
         "metadata_sha256": latest["metadata_sha256"],
         "releases": stable_rows,
     }
-    (OUT / "latest.json").write_text(json.dumps(catalog, indent=2) + "\\n", encoding="utf-8")
+    (OUT / "latest.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
 
     (OUT / "test-build.json").unlink(missing_ok=True)
     print(f"Packaged {len(stable_rows)} stable Monkey Talkie releases for Pages.")
