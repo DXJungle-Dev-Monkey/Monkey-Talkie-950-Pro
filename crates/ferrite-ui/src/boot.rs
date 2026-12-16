@@ -143,7 +143,7 @@ fn brand_text(lcd: &mut dyn Panel, x: i32, baseline: i32, s: &[u8], f: &'static 
     let mut line = [0u16; 240];
     let mut rle = RleAt::default();
     for row in y0..y1 {
-        text_row(&mut line[..(x1 - x0) as usize], &lut, s, f, x, x0, baseline, row, &mut rle);
+        text_row(&mut line[..(x1 - x0) as usize], &lut, s, f, x, x0, baseline, row, &mut rle, None);
         lcd.push_buf(&line[..(x1 - x0) as usize]);
     }
 }
