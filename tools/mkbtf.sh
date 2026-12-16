@@ -51,6 +51,8 @@ case "$2" in
     *) echo "unknown clock or variant: $2" >&2; exit 2 ;;
 esac
 [ "$elf" != ferrite ] && [ -n "$2" ] && { echo "the reader and the restorer have no clock builds" >&2; exit 2; }
+# Resolve the target-specific core/compiler_builtins entries required by -Zbuild-std before compiling.
+cargo metadata --format-version 1 -Zbuild-std=core -Zbuild-std-features=optimize_for_size --filter-platform thumbv7em-none-eabihf > /dev/null
 cargo $build
 if [ "$elf" = ferrite ]; then
     # The fast-flash audit must pass: its last line, or the whole report and a stop when it fails.
