@@ -509,7 +509,7 @@ async function flashSelectedLocked() {
   } finally {
     if (fw?.ffw && chosen.source === "release") fw.ffw.free();
     flashBusy = false;
-    ui.releaseSelect.disabled = !releaseRows.length;
+    ui.releaseSelect.disabled = true;
     ui.connect.disabled = !!radio;
     ui.disconnect.disabled = !radio;
     updateFlashButton();
