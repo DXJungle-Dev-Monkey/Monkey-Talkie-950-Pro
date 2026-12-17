@@ -419,7 +419,7 @@ fn power_cycle_keeps_settings() {
 #[test]
 fn pocsag_page_with_popups() {
     let mut r = Radio::new();
-    r.run("menu 0 4 2 2; press OK; expect text \"Decode On\"");
+    r.run("menu 0 4 2 2; press OK; expect text \"Decode POCSAG\"");
     r.run("home; wait 1s; expect text \"No pages yet\"");
     let toast = (0..44).any(|_| {
         r.wait(500);
