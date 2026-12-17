@@ -169,45 +169,77 @@ async function fetchFirmware(candidate) {
 }
 
 function updateFlashButton() {
-  ui.flash.disabled = flashBusy || !selectedFirmware || !radio || !radio.compatible || !radio.firmware ||
+  ui.flash.disabled = flashBusy || !selectedFirmware || !radio || !radio.transport?.alive || !radio.compatible || !radio.firmware ||
     (radio.batteryPct !== null && radio.batteryPct < 30) || (radio.batteryPct !== null && radio.batteryPct < 50 && !ui.batteryConfirm.checked) ||
     (radio.batteryPct === null && !ui.batteryConfirm.checked);
 }
+
+const NON_FATAL_SERIAL_ERRORS = new Set(["BufferOverrunError", "FramingError", "ParityError", "BreakError"]);
 
 class WebSerialTransport {
   constructor(port) {
     this.port = port;
     this.onData = () => {};
+    this.onClose = () => {};
     this.alive = true;
     this.writeQueue = Promise.resolve();
     this.reader = null;
     this.readTask = this.readLoop();
-    port.addEventListener("disconnect", () => { this.alive = false; this.reader?.cancel().catch(() => {}); });
+    port.addEventListener("disconnect", () => this.stop("The USB cable was unplugged."));
+  }
+  stop(message) {
+    if (!this.alive) return;
+    this.alive = false;
+    this.reader?.cancel().catch(() => {});
+    this.onClose(message);
   }
   async readLoop() {
+    let errors = 0;
+    let since = 0;
     try {
-      while (this.alive && this.port.readable) {
-        const reader = this.port.readable.getReader();
+      while (this.alive) {
+        const readable = this.port.readable;
+        if (!readable) {
+          this.stop("The USB serial port stopped providing data.");
+          return;
+        }
+        const reader = readable.getReader();
         this.reader = reader;
         try {
           while (true) {
             const { value, done } = await reader.read();
-            if (done) break;
+            if (done) {
+              this.stop("The USB serial stream closed.");
+              return;
+            }
             if (value?.length) this.onData(value);
           }
-        } finally { this.reader = null; reader.releaseLock(); }
+        } catch (e) {
+          const now = Date.now();
+          if (now - since > 1000) { since = now; errors = 0; }
+          const name = e?.name ?? "";
+          if (this.alive && NON_FATAL_SERIAL_ERRORS.has(name) && ++errors <= 20) continue;
+          this.stop("USB read stopped: " + e.message);
+          return;
+        } finally {
+          this.reader = null;
+          reader.releaseLock();
+        }
       }
     } catch (e) {
-      if (this.alive) { this.alive = false; ui.radioInfo.textContent = `USB read stopped: ${e.message}`; }
+      this.stop("USB read stopped: " + e.message);
     }
   }
   write(bytes) {
-    this.writeQueue = this.writeQueue.then(async () => {
-      if (!this.alive || !this.port.writable) throw new Error("The USB cable disconnected.");
+    const run = async () => {
+      if (!this.alive) throw new Error("The USB serial connection has stopped.");
+      if (!this.port.writable) throw new Error("The USB serial port is no longer writable.");
       const writer = this.port.writable.getWriter();
       try { await writer.write(bytes); } finally { writer.releaseLock(); }
-    });
-    return this.writeQueue;
+    };
+    const result = this.writeQueue.then(run, run);
+    this.writeQueue = result.catch(() => {});
+    return result;
   }
   async close() {
     this.alive = false;
@@ -216,7 +248,6 @@ class WebSerialTransport {
     try { await this.port.close(); } catch { /* already disconnected */ }
   }
 }
-
 class RadioLink {
   constructor(transport) {
     this.t = transport;
@@ -285,6 +316,12 @@ async function connectRadio() {
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 65536 });
   const transport = new WebSerialTransport(port);
   const link = new RadioLink(transport);
+  transport.onClose = (message) => {
+    if (radio?.transport !== transport) return;
+    pill(ui.connection, "Connection interrupted", "error");
+    ui.radioInfo.textContent = message;
+    updateFlashButton();
+  };
   try {
     await link.open();
     const detected = await link.identify();
