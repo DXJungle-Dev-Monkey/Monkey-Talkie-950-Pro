@@ -123,6 +123,9 @@ pub const ANIM_MS: u32 = 1300;
 /// Draw text in fixed brand colours, bypassing Ferrite's theme colour mapping.
 fn brand_text(lcd: &mut dyn Panel, x: i32, baseline: i32, s: &[u8], f: &'static crate::font4::Font4, fg: u16) {
     if s.is_empty() { return; }
+    // NAME_26 lives in the SPI name-font part on the radio. Resolve an absent or
+    // mismatched part to the built-in font, as Gfx::text4 does, before drawing.
+    let f = crate::names::usable(f);
     let width = text4_width(s, f);
     let top = baseline - f.ascent as i32;
     let bottom = top + f.line_h as i32;
@@ -142,9 +145,21 @@ fn brand_text(lcd: &mut dyn Panel, x: i32, baseline: i32, s: &[u8], f: &'static 
     if lcd.text_only() { return; }
     let mut line = [0u16; 240];
     let mut rle = RleAt::default();
-    for row in y0..y1 {
-        text_row(&mut line[..(x1 - x0) as usize], &lut, s, f, x, x0, baseline, row, &mut rle, None);
-        lcd.push_buf(&line[..(x1 - x0) as usize]);
+    let n = (x1 - x0) as usize;
+    if crate::names::from_part(f) {
+        // A part-backed font has no pixel bytes in the MCU image: read glyph
+        // rows through the same bounded SPI window used by the normal text path.
+        let mut win = crate::font4::Win::default();
+        for row in y0..y1 {
+            win.rows = (y1 - row) as u16;
+            text_row(&mut line[..n], &lut, s, f, x, x0, baseline, row, &mut rle, Some(&mut win));
+            lcd.push_buf(&line[..n]);
+        }
+    } else {
+        for row in y0..y1 {
+            text_row(&mut line[..n], &lut, s, f, x, x0, baseline, row, &mut rle, None);
+            lcd.push_buf(&line[..n]);
+        }
     }
 }
 
