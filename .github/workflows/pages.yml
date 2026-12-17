@@ -7,10 +7,12 @@ on:
       - "docs/**"
       - "tools/prepare_pages_release.py"
       - "release/ferrite-console-core-rev.txt"
+      - "release/webflash-testbuild.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -57,10 +59,25 @@ jobs:
           cp src/core-wasm/core.js src/core-wasm/core_bg.wasm "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/"
           cp LICENSE.md "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/Ferrite-Console-LICENSE.md"
           printf '%s\n' "$revision" > "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/SOURCE-COMMIT.txt"
-      - name: Package verified stable releases for same-origin download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/prepare_pages_release.py
+      - name: Read the reviewed web flasher build pin
+        id: pinned
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          pin = json.loads(Path("release/webflash-testbuild.json").read_text())
+          print(f"run_id={pin['run_id']}")
+          print(f"artifact_name={pin['artifact_name']}")
+          PY
+      - name: Download the one tested Monkey Talkie artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.pinned.outputs.artifact_name }}
+          path: ${{ runner.temp }}/monkey-webflash-testbuild
+          run-id: ${{ steps.pinned.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Package only the pinned tested firmware
+        run: python3 tools/prepare_pages_release.py "$RUNNER_TEMP/monkey-webflash-testbuild"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
