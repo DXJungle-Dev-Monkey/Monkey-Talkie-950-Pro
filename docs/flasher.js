@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ui = {
   releaseState: $("release-state"), releaseSelect: $("release-select"), monkey: $("monkey-version"), ferrite: $("ferrite-version"),
   date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"),
-  connect: $("connect-radio"), disconnect: $("disconnect-radio"), radioInfo: $("radio-info"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
+  connect: $("connect-radio"), disconnect: $("disconnect-radio"), connection: $("connection-state"), radioInfo: $("radio-info"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
   flash: $("flash-button"), flashStatus: $("flash-status"), bar: $("progress-bar"), barFill: $("progress-bar").firstElementChild,
   progressText: $("progress-text"), refresh: $("refresh-releases"),
 };
@@ -564,11 +564,17 @@ async function flashSelectedLocked() {
 ui.releaseSelect.addEventListener("change", () => chooseRelease(ui.releaseSelect.value));
 ui.refresh.addEventListener("click", loadReleases);
 ui.connect.addEventListener("click", async () => {
-  ui.connect.disabled = true;
-  pill(ui.connection, "Connecting…");
-  ui.radioInfo.textContent = "Starting USB connection…";
-  try { await connectRadio((phase) => { ui.radioInfo.textContent = phase; }); }
-  catch (e) { pill(ui.connection, "Connection failed", "error"); ui.radioInfo.textContent = e.name === "NotFoundError" ? "No COM port selected. Click Connect radio and choose the COM port in the Chrome popup." : e.message; ui.connect.disabled = false; }
+  try {
+    ui.connect.disabled = true;
+    pill(ui.connection, "Waiting for COM port");
+    ui.radioInfo.textContent = "Choose the radio's COM port in the Chrome popup…";
+    await connectRadio((phase) => { ui.radioInfo.textContent = phase; });
+  } catch (e) {
+    pill(ui.connection, "Connection failed", "error");
+    ui.radioInfo.textContent = e.name === "NotFoundError" ? "No COM port selected. Click here and choose the radio's COM port in Chrome." : e.message;
+  } finally {
+    ui.connect.disabled = !!radio;
+  }
 });
 ui.disconnect.addEventListener("click", disconnectRadio);
 ui.batteryConfirm.addEventListener("change", updateFlashButton);
