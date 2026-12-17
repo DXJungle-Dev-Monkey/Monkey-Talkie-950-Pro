@@ -3,16 +3,13 @@ import { METADATA_FORMAT, isStableMonkeyRelease, sha256Hex, validateReleaseMetad
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
-const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
 const CLIENT = "DX Jungle Monkey Talkie";
-const FLASH_TEMP_DISABLED = true;
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ui = {
   releaseState: $("release-state"), releaseSelect: $("release-select"), monkey: $("monkey-version"), ferrite: $("ferrite-version"),
   date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"),
-  file: $("firmware-file"), localNote: $("local-file-note"), connection: $("connection-state"), radioInfo: $("radio-info"),
   connect: $("connect-radio"), disconnect: $("disconnect-radio"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
   flash: $("flash-button"), flashStatus: $("flash-status"), bar: $("progress-bar"), barFill: $("progress-bar").firstElementChild,
   progressText: $("progress-text"), refresh: $("refresh-releases"),
@@ -89,14 +86,15 @@ async function loadReleases() {
     }
     if (!stableRows.length) throw new Error("No verified stable Monkey Talkie release is available.");
 
+    if (stableRows.length !== 1) throw new Error("The web flasher must contain exactly one pinned build.");
     releaseRows = stableRows.map((r) => ({ ...r, key: `stable:${r.tag_name}` }));
     ui.releaseSelect.replaceChildren();
     releaseRows.forEach((r) => {
       const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "—";
       ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · ${date}`, r.key));
     });
-    ui.releaseSelect.disabled = false;
-    pill(ui.releaseState, "Stable releases ready", "ok");
+    ui.releaseSelect.disabled = true;
+    pill(ui.releaseState, "Tested build ready", "ok");
     await chooseRelease(releaseRows[0].key);
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
@@ -126,7 +124,7 @@ async function chooseRelease(key) {
     ui.date.textContent = selectedRelease.published_at ? new Date(selectedRelease.published_at).toLocaleString() : "—";
     ui.sha.textContent = meta.firmware.sha256;
     ui.notes.textContent = selectedRelease.body || "No release notes were provided.";
-    setStatus(ui.firmwareMessage, "Release metadata verified. Download and firmware checks will run before flashing.", "ok");
+    setStatus(ui.firmwareMessage, "De vastgepinde testbuild is geverifieerd. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
     selectedFirmware = { source: "release", meta, asset: firmwareAsset, release: selectedRelease };
   } catch (e) {
     ui.monkey.textContent = ui.ferrite.textContent = ui.date.textContent = ui.sha.textContent = "—";
@@ -171,7 +169,7 @@ async function fetchFirmware(candidate) {
 }
 
 function updateFlashButton() {
-  ui.flash.disabled = FLASH_TEMP_DISABLED || flashBusy || !selectedFirmware || !radio || !radio.compatible || !radio.firmware ||
+  ui.flash.disabled = flashBusy || !selectedFirmware || !radio || !radio.compatible || !radio.firmware ||
     (radio.batteryPct !== null && radio.batteryPct < 30) || (radio.batteryPct !== null && radio.batteryPct < 50 && !ui.batteryConfirm.checked) ||
     (radio.batteryPct === null && !ui.batteryConfirm.checked);
 }
@@ -444,7 +442,7 @@ async function flashSelectedLocked() {
   if (!confirm(`Install ${chosen.displayName || chosen.asset?.name || chosen.name}? Keep the radio powered and connected until the update completes.`)) return;
   flashBusy = true;
   updateFlashButton();
-  ui.releaseSelect.disabled = ui.file.disabled = true;
+  ui.releaseSelect.disabled = true;
   ui.connect.disabled = ui.disconnect.disabled = true;
   let fw, radioLink = radio.link;
   try {
@@ -512,7 +510,6 @@ async function flashSelectedLocked() {
     if (fw?.ffw && chosen.source === "release") fw.ffw.free();
     flashBusy = false;
     ui.releaseSelect.disabled = !releaseRows.length;
-    ui.file.disabled = false;
     ui.connect.disabled = !!radio;
     ui.disconnect.disabled = !radio;
     updateFlashButton();
@@ -529,29 +526,6 @@ ui.connect.addEventListener("click", async () => {
 ui.disconnect.addEventListener("click", disconnectRadio);
 ui.batteryConfirm.addEventListener("change", updateFlashButton);
 ui.flash.addEventListener("click", flashSelected);
-ui.file.addEventListener("change", async () => {
-  const file = ui.file.files?.[0];
-  if (!file) return;
-  if (!/\.ffw$/i.test(file.name)) { setStatus(ui.firmwareMessage, "Choose a .ffw update file.", "error"); return; }
-  try {
-    const checked = await prepareFfw(new Uint8Array(await file.arrayBuffer()), file.name);
-    if (selectedFirmware?.source === "local") selectedFirmware.checked.ffw.free();
-    selectedRelease = null;
-    selectedFirmware = { source: "local", name: file.name, displayName: file.name, checked };
-    ui.monkey.textContent = file.name.match(/-v(\d+\.\d+\.\d+)-Ferrite-/i)?.[1] ? `v${file.name.match(/-v(\d+\.\d+\.\d+)-Ferrite-/i)[1]}` : "local file";
-    ui.ferrite.textContent = `v${checked.summary.version}`;
-    ui.date.textContent = "Local file";
-    ui.sha.textContent = checked.sha;
-    ui.notes.textContent = "Local file selected. It has not been authenticated as an official release.";
-    ui.localNote.textContent = "Local file was structurally checked, including the RT-950 model, SPI layout, internal hashes and protected memory ranges. This does not authenticate its publisher.";
-    setStatus(ui.firmwareMessage, `Validated local FFW: ${file.name}. SHA-256 ${checked.sha}.`, "ok");
-  } catch (e) {
-    selectedFirmware = null;
-    setStatus(ui.firmwareMessage, e.message, "error");
-  }
-  updateFlashButton();
-});
-
 try {
   await init();
   wasm = core;
