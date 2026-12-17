@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ui = {
   releaseState: $("release-state"), releaseSelect: $("release-select"), monkey: $("monkey-version"), ferrite: $("ferrite-version"),
   date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"),
-  connect: $("connect-radio"), disconnect: $("disconnect-radio"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
+  connect: $("connect-radio"), disconnect: $("disconnect-radio"), radioInfo: $("radio-info"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
   flash: $("flash-button"), flashStatus: $("flash-status"), bar: $("progress-bar"), barFill: $("progress-bar").firstElementChild,
   progressText: $("progress-text"), refresh: $("refresh-releases"),
 };
