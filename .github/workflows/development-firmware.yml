@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -21,16 +21,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - name: Refresh candidate .15 snapshots
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Refresh candidate .15 snapshots'
-        run: |
-          cargo metadata --format-version 1 -Zbuild-std=core -Zbuild-std-features=optimize_for_size --filter-platform thumbv7em-none-eabihf > /dev/null
-          FERRITE_BLESS=1 cargo test --locked -p ferrite-sim --test golden
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sim/golden
-          git commit -m "Update .15 screen snapshots"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
       - name: Test FFW validation and stable-release selection
         id: software_tests
         continue-on-error: true
