@@ -24,8 +24,8 @@ jobs:
       - name: Refresh candidate .15 snapshots
         if: github.event_name == 'push' && github.event.head_commit.message == 'Refresh candidate .15 snapshots'
         run: |
-          FERRITE_BLESS=1 cargo test -p ferrite-app --locked --lib term::tests::settings_golden
-          UPDATE_GOLDEN=1 cargo test -p ferrite-app --locked --lib term::tests::command_answers_golden
+          FERRITE_BLESS=1 cargo test --workspace --locked term::tests::settings_golden
+          UPDATE_GOLDEN=1 cargo test --workspace --locked term::tests::command_answers_golden
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add crates/ferrite-app/src/term/settings.golden crates/ferrite-app/src/term/golden/cmds.txt
