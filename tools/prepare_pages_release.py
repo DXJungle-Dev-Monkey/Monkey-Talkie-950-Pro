@@ -1,120 +1,94 @@
 #!/usr/bin/env python3
-"""Package the latest two stable FFW releases for GitHub Pages."""
+"""Package one explicitly pinned, verified Monkey Talkie test build for Pages."""
 
 import hashlib
 import json
-import os
 import re
-import urllib.request
+import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "releases"
-OWNER_REPO = "DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro"
-RELEASES_API = f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page=100"
-TAG = re.compile("^monkey-v([0-9]+)[.]([0-9]+)[.]([0-9]+)$")
-# Temporarily keep the 2026-12-16 release out of the web flasher while its update
-# procedure is investigated. The release remains available on GitHub.
-WITHDRAWN_RELEASE_TAGS = {"monkey-v1.0.5"}
+PIN_PATH = ROOT / "release" / "webflash-testbuild.json"
 FORMAT = "dxjungle-monkey-talkie-release-1"
 
 
-def get_bytes(url):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DX-Jungle-Web-Flasher"}
-    token = os.environ.get("GH_TOKEN")
-    if token and url.startswith("https://api.github.com/"):
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
-
-
-def digest_matches(expected, data, label):
-    actual = hashlib.sha256(data).hexdigest()
-    expected = (expected or "").removeprefix("sha256:").lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", expected) or actual != expected:
-        raise SystemExit(f"{label} SHA-256 does not match GitHub release metadata.")
-    return actual
-
-
-def stable_release(release):
-    return (
-        release.get("draft") is False
-        and release.get("prerelease") is False
-        and TAG.fullmatch(release.get("tag_name", "")) is not None
-    )
-
-
-def package_stable(release):
-    match = TAG.fullmatch(release["tag_name"])
-    assets = release.get("assets", [])
-    metadata_asset = next((asset for asset in assets if asset.get("name") == "release-metadata.json"), None)
-    firmware_asset = next((asset for asset in assets if asset.get("name", "").startswith("MonkeyTalkie950Pro-v") and asset.get("name", "").endswith(".ffw")), None)
-    if not metadata_asset or not firmware_asset:
-        raise SystemExit(f"Stable release {release['tag_name']} is missing its metadata or FFW asset.")
-
-    metadata_bytes = get_bytes(metadata_asset["browser_download_url"])
-    digest_matches(metadata_asset.get("digest"), metadata_bytes, "Release metadata")
-    metadata = json.loads(metadata_bytes)
-    expected_version = ".".join(match.groups())
-    if metadata.get("format") != FORMAT or metadata.get("monkey_talkie_version") != expected_version:
-        raise SystemExit(f"Release metadata for {release['tag_name']} does not match its tag.")
-    if metadata.get("firmware", {}).get("file") != firmware_asset["name"]:
-        raise SystemExit(f"Release firmware filename for {release['tag_name']} does not match its metadata.")
-
-    firmware_bytes = get_bytes(firmware_asset["browser_download_url"])
-    firmware_digest = digest_matches(firmware_asset.get("digest"), firmware_bytes, "Firmware")
-    if firmware_digest != metadata["firmware"].get("sha256", "").lower():
-        raise SystemExit(f"Firmware SHA-256 for {release['tag_name']} does not match its metadata.")
-
-    folder = OUT / release["tag_name"]
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / firmware_asset["name"]).write_bytes(firmware_bytes)
-    (folder / "release-metadata.json").write_bytes(metadata_bytes)
-    stable = {
-        "name": release.get("name"),
-        "tag_name": release["tag_name"],
-        "draft": False,
-        "prerelease": False,
-        "published_at": release.get("published_at"),
-        "body": release.get("body", ""),
-        "assets": [{"name": metadata_asset["name"]}, {"name": firmware_asset["name"]}],
-    }
-    return {
-        "release": stable,
-        "metadata_url": f"./releases/{release['tag_name']}/release-metadata.json",
-        "firmware": {
-            "name": firmware_asset["name"],
-            "digest": firmware_asset["digest"],
-            "url": f"./releases/{release['tag_name']}/{firmware_asset['name']}",
-        },
-        "metadata_sha256": metadata_asset["digest"],
-    }
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def main():
-    releases = json.loads(get_bytes(RELEASES_API))
-    candidates = [
-        release for release in releases
-        if stable_release(release) and release.get("tag_name") not in WITHDRAWN_RELEASE_TAGS
-    ]
-    candidates.sort(key=lambda release: tuple(map(int, TAG.fullmatch(release["tag_name"]).groups())), reverse=True)
-    if not candidates:
-        raise SystemExit("No published stable Monkey Talkie release was found.")
+    if len(sys.argv) != 2:
+        raise SystemExit("Pass the directory containing the downloaded Actions artifact.")
+    artifact_dir = Path(sys.argv[1]).resolve()
+    pin = json.loads(PIN_PATH.read_text(encoding="utf-8"))
+    metadata_path = artifact_dir / "development-metadata.json"
+    sums_path = artifact_dir / "SHA256SUMS"
+    firmware_path = artifact_dir / pin["firmware_file"]
+    for path in (metadata_path, sums_path, firmware_path):
+        if not path.is_file():
+            raise SystemExit(f"Pinned artifact is missing {path.name}.")
 
-    stable_rows = [package_stable(release) for release in candidates[:2]]
-    latest = stable_rows[0]
+    metadata_bytes = metadata_path.read_bytes()
+    metadata = json.loads(metadata_bytes)
+    firmware_bytes = firmware_path.read_bytes()
+    actual_digest = sha256(firmware_bytes)
+    expected_digest = pin["firmware_sha256"].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_digest) or actual_digest != expected_digest:
+        raise SystemExit("Pinned FFW SHA-256 does not match the reviewed pin.")
+    if metadata.get("format") != FORMAT:
+        raise SystemExit("Pinned artifact metadata has an unsupported format.")
+    if metadata.get("commit") != pin["commit"]:
+        raise SystemExit("Pinned artifact commit does not match the reviewed pin.")
+    if metadata.get("monkey_talkie_version") != pin["monkey_talkie_version"]:
+        raise SystemExit("Pinned artifact Monkey Talkie version does not match the reviewed pin.")
+    if metadata.get("ferrite_base_version") != pin["ferrite_base_version"]:
+        raise SystemExit("Pinned artifact Ferrite version does not match the reviewed pin.")
+    if metadata.get("firmware", {}).get("file") != pin["firmware_file"]:
+        raise SystemExit("Pinned artifact filename does not match its metadata.")
+    if metadata.get("firmware", {}).get("sha256", "").lower() != actual_digest:
+        raise SystemExit("Pinned FFW SHA-256 does not match its build metadata.")
+
+    sums = sums_path.read_text(encoding="utf-8")
+    if not re.search(rf"^{actual_digest}  {re.escape(pin['firmware_file'])}$", sums, re.MULTILINE):
+        raise SystemExit("Pinned FFW SHA-256 does not match SHA256SUMS.")
+
+    if OUT.exists():
+        for item in OUT.iterdir():
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / pin["firmware_file"]).write_bytes(firmware_bytes)
+    (OUT / "release-metadata.json").write_bytes(metadata_bytes)
+
+    tag = f"monkey-v{pin['monkey_talkie_version']}"
+    release = {
+        "name": f"Monkey Talkie v{pin['monkey_talkie_version']} — getest",
+        "tag_name": tag,
+        "draft": False,
+        "prerelease": False,
+        "published_at": metadata.get("release_date_utc"),
+        "body": "Enige ingeschakelde webflasher-build. Deze exacte, unsigned build is op de radio getest. SHA-256 en FFW-inhoud worden vóór het flashen gecontroleerd.",
+        "assets": [
+            {"name": "release-metadata.json"},
+            {"name": pin["firmware_file"], "digest": f"sha256:{actual_digest}"},
+        ],
+    }
     catalog = {
-        "release": latest["release"],
-        "metadata_url": latest["metadata_url"],
-        "firmware": latest["firmware"],
-        "metadata_sha256": latest["metadata_sha256"],
-        "releases": stable_rows,
+        "release": release,
+        "metadata_url": "./releases/release-metadata.json",
+        "firmware": {
+            "name": pin["firmware_file"],
+            "digest": f"sha256:{actual_digest}",
+            "url": f"./releases/{pin['firmware_file']}",
+        },
+        "metadata_sha256": sha256(metadata_bytes),
     }
     (OUT / "latest.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
-
-    (OUT / "test-build.json").unlink(missing_ok=True)
-    print(f"Packaged {len(stable_rows)} stable Monkey Talkie releases for Pages.")
+    print(f"Packaged only {tag} from pinned Actions run {pin['run_id']}; FFW SHA-256 {actual_digest}")
 
 
 if __name__ == "__main__":
