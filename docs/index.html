@@ -54,7 +54,7 @@
       <div class="battery-row"><span id="battery-text">Battery: connect the radio to check.</span><label><input id="battery-confirm" type="checkbox"> I have charged the radio and want to continue if its battery cannot be read or is below 50%.</label></div>
       <div class="progress-wrap"><div id="progress-bar" role="progressbar" aria-label="Firmware update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span id="progress-text">Ready when a verified firmware and supported radio are selected.</span></div>
       <p id="flash-status" class="status" aria-live="polite">No firmware is being written.</p>
-      <button id="flash-button" class="button primary flash" type="button" disabled>Flash selected firmware</button>
+      <span class="flash-disabled-tooltip" tabindex="0" title="Flashen is tijdelijk uitgeschakeld. Probeer opnieuw zodra er een bewezen goede release beschikbaar is."><button id="flash-button" class="button primary flash" type="button" disabled aria-describedby="flash-status">Flashen tijdelijk uitgeschakeld</button></span>
       <p class="muted small">This update file is unsigned. Stable releases are matched against GitHub release metadata and SHA-256. Verify the displayed version and SHA-256 before installing.</p>
     </section>
 
