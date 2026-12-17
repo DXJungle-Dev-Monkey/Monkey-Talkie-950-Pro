@@ -1,7 +1,7 @@
 //! UPD-21 – UPD-23 (decision 335): the simulator with no SPI parts (`--no-parts`), as a radio whose update file's
 //! parts weren't written: every user of a part falls back. A menu note is left out, the self-test says the parts
 //! are missing, the terminal's help and refusals say the text pack is missing, and the
-//! boot screen shows the wordmark without its logo; a transmit refusal shows its number (TX-20.7). One test: the
+//! boot screen keeps the built-in DX Jungle logo and wordmark; a transmit refusal shows its number (TX-20.7). One test: the
 //! parts are the process's.
 
 mod common;
@@ -49,13 +49,13 @@ fn no_parts_every_fallback() {
     r.wait(400);
     let s = String::from_utf8_lossy(&r.sim.term_take()).to_string();
     assert!(s.contains("0 7 1 1 Theme"), "commands still answer: {s:?}");
-    // The boot screen: the wordmark, no logo (the logo's square is the background).
+    // The boot screen keeps the built-in DX Jungle logo even when the optional logo pack is absent.
     let checks = [ferrite_ui::boot::Check { label: "MCU", value: "", state: ferrite_ui::boot::State::Ok }];
     let info = ferrite_ui::boot::BootInfo { version: "v0", callsign: None, line: None, owner: None, checks: &checks, note: None };
     let mut fb = FrameBuffer::new();
     ferrite_ui::boot::draw(&mut fb, &info);
     let bg = fb.at(2, 40);
-    assert!((64..176).all(|x| (28..140).all(|y| fb.at(x, y) == bg)), "no logo");
+    assert!((64..176).any(|x| (28..140).any(|y| fb.at(x, y) != bg)), "DX Jungle logo");
     assert!((60..180).any(|x| (150..190).any(|y| fb.at(x, y) != bg)), "the wordmark");
 }
 
