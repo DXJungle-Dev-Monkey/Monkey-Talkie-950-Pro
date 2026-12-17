@@ -791,9 +791,12 @@ fn owner_card_clips_and_yields_to_a_failure() {
     assert_eq!(l1 + l2, 40 * per, "all 40 characters drawn");
     assert!(count_px(&fb, 80, 96, |c| c != BG) > 100, "the unknown characters drew as '?'");
     let fail = [Check { label: "MCU", value: "", state: State::Fail }];
-    boot::draw(&mut fb, &BootInfo { version: "v0.1.0", callsign: s.boot_callsign(), line: s.boot_line(), owner: s.boot_owner(), checks: &fail, note: None });
-    assert!(count_px(&fb, 22, 34, |c| c != BG) > 0, "a failure keeps the DX Jungle logo");
-    assert_eq!(count_px(&fb, 160, 194, |c| c != BG), 0, "a failure hides the owner card");
+    let mut failed_owner = FrameBuffer::new();
+    let mut failed_logo = FrameBuffer::new();
+    boot::draw(&mut failed_owner, &BootInfo { version: "v0.1.0", callsign: s.boot_callsign(), line: s.boot_line(), owner: s.boot_owner(), checks: &fail, note: None });
+    boot::draw(&mut failed_logo, &BootInfo { version: "v0.1.0", callsign: s.boot_callsign(), line: s.boot_line(), owner: None, checks: &fail, note: None });
+    assert!(count_px(&failed_owner, 22, 34, |c| c != BG) > 0, "a failure keeps the DX Jungle logo");
+    assert_eq!(failed_owner.px, failed_logo.px, "a failure shows the logo screen instead of the owner card");
 }
 
 /// PIN-4: 0 9 3 3 Change PIN asks for the old PIN, then the new one twice (a mismatch starts the new one again);
@@ -897,3 +900,4 @@ fn boot_progress_updates_match_a_full_draw() {
         }
     }
 }
+
