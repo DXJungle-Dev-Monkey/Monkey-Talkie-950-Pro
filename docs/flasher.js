@@ -310,9 +310,11 @@ class RadioLink {
   }
 }
 
-async function connectRadio() {
+async function connectRadio(setPhase = () => {}) {
   if (!navigator.serial) throw new Error("Web Serial is unavailable. Use desktop Chrome or Edge over HTTPS.");
+  setPhase("Waiting for COM-port selection in Chrome…");
   const port = await navigator.serial.requestPort({ filters: [0x1a86, 0x10c4, 0x0403, 0x067b].map((usbVendorId) => ({ usbVendorId })) });
+  setPhase("COM port selected; opening the USB serial port…");
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 65536 });
   const transport = new WebSerialTransport(port);
   const link = new RadioLink(transport);
@@ -323,8 +325,11 @@ async function connectRadio() {
     updateFlashButton();
   };
   try {
+    setPhase("USB port open; starting the Ferrite link…");
     await link.open();
+    setPhase("Ferrite link started; reading firmware and radio information…");
     const detected = await link.identify();
+    setPhase("Radio identified; reading battery state…");
     const batteryPct = await link.battery();
     radio = { transport, link, compatible: true, firmware: detected.info.firmware, build: detected.info.build?.name || "", layouts: detected.hello.layouts, batteryPct };
     pill(ui.connection, "Ferrite radio detected", "ok");
@@ -557,7 +562,9 @@ ui.releaseSelect.addEventListener("change", () => chooseRelease(ui.releaseSelect
 ui.refresh.addEventListener("click", loadReleases);
 ui.connect.addEventListener("click", async () => {
   ui.connect.disabled = true;
-  try { await connectRadio(); }
+  pill(ui.connection, "Connecting…");
+  ui.radioInfo.textContent = "Starting USB connection…";
+  try { await connectRadio((phase) => { ui.radioInfo.textContent = phase; }); }
   catch (e) { pill(ui.connection, "Connection failed", "error"); ui.radioInfo.textContent = e.message; ui.connect.disabled = false; }
 });
 ui.disconnect.addEventListener("click", disconnectRadio);
