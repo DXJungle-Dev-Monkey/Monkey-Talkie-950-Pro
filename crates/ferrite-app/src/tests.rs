@@ -204,7 +204,7 @@ fn vfo_steps_and_bands() {
     t.app.key_up(Key::Side(2), t.t + 100, &s);
     assert_eq!(t.freq(), f0 - 1_250 + 100_000);
     assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Scan { .. })), "SIDE2 as a modifier doesn't scan");
-    // ??: bands, and back to where the VFO was on this band (VFO-1)
+    // ◀▶: bands, and back to where the VFO was on this band (VFO-1)
     let here = t.freq();
     t.tap(Key::Right);
     assert_eq!(slot::band_name(t.freq()), "Marine");
@@ -238,7 +238,7 @@ fn channel_mode_steps_and_zones() {
     assert_eq!(t.freq(), 14_652_000);
 }
 
-/// CHAN-11.1: ?? back to a zone comes back on the channel last used there, not its first; the zone list's OK too.
+/// CHAN-11.1: ◀▶ back to a zone comes back on the channel last used there, not its first; the zone list's OK too.
 #[test]
 fn zone_keeps_its_last_channel() {
     let mut t = T::new();
@@ -315,7 +315,7 @@ fn quick_settings() {
     let mut t = T::new();
     t.tap(Key::Menu); // MENU-1
     assert_eq!(t.app.screen(), Screen::Quick(Quick { row: 0 }));
-    t.tap(Key::Right); // MENU-16: ?? change one step
+    t.tap(Key::Right); // MENU-16: ◀▶ change one step
     assert_eq!(t.app.slot(0).cfg().squelch, 5);
     t.knob(2);
     assert_eq!(t.app.slot(0).cfg().squelch, 7);
@@ -352,7 +352,7 @@ fn power_levels_on_125m() {
 }
 
 /// TX-36: tuning onto HF (18-64 MHz) puts the power at Low, whatever it was: typed, by the knob across 64 MHz
-/// and by ?? onto an HF band; retuning within HF keeps what it was raised to; leaving HF changes nothing.
+/// and by ◀▶ onto an HF band; retuning within HF keeps what it was raised to; leaving HF changes nothing.
 #[test]
 fn hf_starts_on_low() {
     let mut t = T::new();
@@ -384,7 +384,7 @@ fn hf_starts_on_low() {
     assert!(t.freq() < mhz(64));
     assert_eq!(power(&t), 0, "knob onto HF: Low");
     assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::SlotParam { param: Param::Power, value: 0, .. })));
-    // ?? onto an HF band
+    // ◀▶ onto an HF band
     type_in(&mut t, "146*52");
     high(&mut t);
     for _ in 0..slot::BANDS.len() {
@@ -394,7 +394,7 @@ fn hf_starts_on_low() {
         }
     }
     assert!(t.freq() < mhz(64));
-    assert_eq!(power(&t), 0, "? onto an HF band: Low");
+    assert_eq!(power(&t), 0, "◀ onto an HF band: Low");
 }
 
 /// MENU-24: each group (and third-level list) remembers its last item for the visit to the menu: back in it
@@ -565,8 +565,8 @@ fn key_lock() {
     assert!(!t.app.locked());
 }
 
-/// SQL-11, KEY-14.1: locked (the keypad's lock), SIDE1 still latches the monitor (and again releases it), and SIDE1 + knob or 
-/// still set the squelch; SIDE1 + ?? (the clarifier) and the knob alone stay locked.
+/// SQL-11, KEY-14.1: locked (the keypad's lock), SIDE1 still latches the monitor (and again releases it), and SIDE1 + knob or ▲▼
+/// still set the squelch; SIDE1 + ◀▶ (the clarifier) and the knob alone stay locked.
 #[test]
 fn monitor_and_squelch_while_locked() {
     let mut t = T::new();
@@ -587,7 +587,7 @@ fn monitor_and_squelch_while_locked() {
     t.app.key_up(Key::Right, t.t + 250, &s);
     assert_eq!(t.app.slot(0).clar, 0, "no clarifier while locked");
     t.app.key_up(Key::Side(1), t.t + 300, &s);
-    assert_eq!(t.app.slot(0).cfg().squelch, sq + 2, "SIDE1 + knob and SIDE1 + : squelch");
+    assert_eq!(t.app.slot(0).cfg().squelch, sq + 2, "SIDE1 + knob and SIDE1 + ▲: squelch");
     t.knob(2);
     assert_eq!(t.freq(), f, "the knob alone: locked");
     assert!(t.app.locked());
@@ -1257,7 +1257,7 @@ fn slot_modes_are_fm_nfm_am_nam_wfm() {
     }
 }
 
-/// MENU-8: the Recent row on advanced settings can be selected; ?? pick a recent setting and OK opens its
+/// MENU-8: the Recent row on advanced settings can be selected; ◀▶ pick a recent setting and OK opens its
 /// editor, BACK returns to the row.
 #[test]
 fn recent_row_is_selectable() {
@@ -1341,7 +1341,7 @@ fn night_red_is_red_or_black() {
     }
 }
 
-/// KEY-19: ?? do what the knob does on screens that don't give them a job of their own; the ones that do keep it.
+/// KEY-19: ◀▶ do what the knob does on screens that don't give them a job of their own; the ones that do keep it.
 #[test]
 fn arrows_are_the_knob() {
     use crate::screens::nav::Dest;
@@ -1368,17 +1368,17 @@ fn arrows_are_the_knob() {
             assert_eq!(a.app.slot(0).cfg().squelch, b.app.slot(0).cfg().squelch, "{d:?} {key:?}");
         }
     }
-    // And they do something: ? in the squelch editor raises the level, as the knob does.
+    // And they do something: ▶ in the squelch editor raises the level, as the knob does.
     let mut a = T::new();
     let before = a.app.slot(0).cfg().squelch;
     a.open(Dest::Value(Item::Squelch));
     a.tap(Key::Right);
     assert_ne!(a.app.slot(0).cfg().squelch, before);
-    // Home keeps ?? for bands: ? is not the knob there.
+    // Home keeps ◀▶ for bands: ▶ is not the knob there.
     let (mut a, mut b) = (T::new(), T::new());
     a.tap(Key::Right);
     b.knob(1);
-    assert_ne!(a.app.slot(0).freq(), b.app.slot(0).freq(), "home: ?? step the band, the knob the frequency");
+    assert_ne!(a.app.slot(0).freq(), b.app.slot(0).freq(), "home: ◀▶ step the band, the knob the frequency");
 }
 
 /// HOME-4: the big card's chips sit in fixed slots. Turning the tone off empties its slot and leaves every pixel of
@@ -1418,4 +1418,3 @@ fn chip_slots_never_move() {
     }
     assert!(SLOT_POWER.0 + SLOT_POWER.1 == 226 && SLOT_SHIFT.0 + SLOT_SHIFT.1 < SLOT_POWER.0);
 }
-
