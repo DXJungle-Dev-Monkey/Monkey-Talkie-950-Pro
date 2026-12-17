@@ -311,9 +311,12 @@ class RadioLink {
 }
 
 async function connectRadio(setPhase = () => {}) {
-  if (!navigator.serial) throw new Error("Web Serial is unavailable. Use desktop Chrome or Edge over HTTPS.");
-  setPhase("Waiting for COM-port selection in Chrome…");
-  const port = await navigator.serial.requestPort({ filters: [0x1a86, 0x10c4, 0x0403, 0x067b].map((usbVendorId) => ({ usbVendorId })) });
+  if (!window.isSecureContext) throw new Error("Web Serial requires a secure HTTPS page. Open the published GitHub Pages link in desktop Chrome or Edge.");
+  if (!navigator.serial) throw new Error("This browser does not provide Web Serial. Open this page directly in desktop Chrome or Edge.");
+  setPhase("Choose the radio's COM port in the Chrome window…");
+  // Do not filter by USB vendor: RT-950 cables can expose different USB bridge IDs.
+  // A filtered chooser can look like it did not open when the radio uses another ID.
+  const port = await navigator.serial.requestPort();
   setPhase("COM port selected; opening the USB serial port…");
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 65536 });
   const transport = new WebSerialTransport(port);
@@ -565,7 +568,7 @@ ui.connect.addEventListener("click", async () => {
   pill(ui.connection, "Connecting…");
   ui.radioInfo.textContent = "Starting USB connection…";
   try { await connectRadio((phase) => { ui.radioInfo.textContent = phase; }); }
-  catch (e) { pill(ui.connection, "Connection failed", "error"); ui.radioInfo.textContent = e.message; ui.connect.disabled = false; }
+  catch (e) { pill(ui.connection, "Connection failed", "error"); ui.radioInfo.textContent = e.name === "NotFoundError" ? "No COM port selected. Click Connect radio and choose the COM port in the Chrome popup." : e.message; ui.connect.disabled = false; }
 });
 ui.disconnect.addEventListener("click", disconnectRadio);
 ui.batteryConfirm.addEventListener("change", updateFlashButton);
