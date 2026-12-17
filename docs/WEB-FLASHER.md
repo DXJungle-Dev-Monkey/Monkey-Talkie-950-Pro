@@ -13,6 +13,8 @@ The Pages workflow downloads this exact Actions artifact by run ID and artifact 
 
 The release selector is locked to the single build. Local .ffw uploads and other releases are unavailable. Flash becomes active only after a compatible radio is connected and battery requirements are met.
 
+The update core is built from the pinned Ferrite Console source and the matching Ferrite 0.9.15 source commit in `release/ferrite-fw-core-rev.txt`. Keeping those pins aligned lets the web flasher recognize and safely update the firmware version it serves.
+
 The Actions artifact is temporary. Before it expires, replace `release/webflash-testbuild.json` with a newly tested build, or move to a reviewed stable release. If the artifact is unavailable, the Pages build fails closed and the web flasher will not publish another firmware.
 
 ## Recovery
