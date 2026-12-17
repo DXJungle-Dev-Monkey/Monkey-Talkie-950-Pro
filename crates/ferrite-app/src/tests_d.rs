@@ -897,4 +897,3 @@ fn boot_progress_updates_match_a_full_draw() {
         }
     }
 }
-
