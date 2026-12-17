@@ -5,6 +5,7 @@ const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
 const CLIENT = "DX Jungle Monkey Talkie";
+const FLASH_TEMP_DISABLED = true;
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -170,7 +171,7 @@ async function fetchFirmware(candidate) {
 }
 
 function updateFlashButton() {
-  ui.flash.disabled = flashBusy || !selectedFirmware || !radio || !radio.compatible || !radio.firmware ||
+  ui.flash.disabled = FLASH_TEMP_DISABLED || flashBusy || !selectedFirmware || !radio || !radio.compatible || !radio.firmware ||
     (radio.batteryPct !== null && radio.batteryPct < 30) || (radio.batteryPct !== null && radio.batteryPct < 50 && !ui.batteryConfirm.checked) ||
     (radio.batteryPct === null && !ui.batteryConfirm.checked);
 }
