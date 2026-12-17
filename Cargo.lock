@@ -1365,7 +1365,7 @@ version = "0.1.0"
 
 [[package]]
 name = "uflex"
-version = "0.9.12"
+version = "0.9.15"
 dependencies = [
  "upocsag",
 ]

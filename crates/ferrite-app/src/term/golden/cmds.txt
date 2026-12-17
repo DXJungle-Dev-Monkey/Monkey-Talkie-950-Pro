@@ -34,6 +34,7 @@
   |   sat                    the satellites; sat add pastes a TLE or OMM CSV, sat del N
   |   clear channels N       delete every channel (N: how many there are)
   |   gps                    the GPS module's last GGA sentence, its age and heights
+  |   flex debug on|off      FLEX counters; stats shows sync/BCH/timing; words shows last raw/corrected codewords
   |   xb   xb start  xb stop the crossband repeater: its state; start it as its # does; stop it
   | 
   | Bench commands: mem mem32 gpio bk si bt rx mic txtest fsk, gps query|nmea|standby:
@@ -62,6 +63,7 @@
   |   sat                    the satellites; sat add pastes a TLE or OMM CSV, sat del N
   |   clear channels N       delete every channel (N: how many there are)
   |   gps                    the GPS module's last GGA sentence, its age and heights
+  |   flex debug on|off      FLEX counters; stats shows sync/BCH/timing; words shows last raw/corrected codewords
   |   xb   xb start  xb stop the crossband repeater: its state; start it as its # does; stop it
   | 
   | Bench commands: mem mem32 gpio bk si bt rx mic txtest fsk, gps query|nmea|standby:
@@ -90,6 +92,7 @@
   |   sat                    the satellites; sat add pastes a TLE or OMM CSV, sat del N
   |   clear channels N       delete every channel (N: how many there are)
   |   gps                    the GPS module's last GGA sentence, its age and heights
+  |   flex debug on|off      FLEX counters; stats shows sync/BCH/timing; words shows last raw/corrected codewords
   |   xb   xb start  xb stop the crossband repeater: its state; start it as its # does; stop it
   | 
   | Bench commands: mem mem32 gpio bk si bt rx mic txtest fsk, gps query|nmea|standby:
