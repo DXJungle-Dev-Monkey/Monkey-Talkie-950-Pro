@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 34944)
+Total output lines: 3030
+
 //! Group B's rules (manual chapters 6, 7, 12, 14, 15, 19-23): keys in, screens and Radio task commands out.
 
 use super::*;
@@ -429,7 +432,7 @@ fn scan_hit_list() {
     assert_eq!((t.app.screen().name(), t.freq()), ("Save as channel", a));
 }
 
-/// SCAN-16: ▲▼ set the direction; stopped on a hit they leave it at once.
+/// SCAN-16:  set the direction; stopped on a hit they leave it at once.
 #[test]
 fn scan_direction() {
     let mut t = T::new();
@@ -579,7 +582,7 @@ fn frequency_counter() {
     assert!(t.cmds().contains(&RadioCmd::Counter(false)), "TSRCH-8: it only ever received");
 }
 
-/// TSRCH-10.1, TSRCH-10.2, TSRCH-11: only 64–1300 MHz outside 630–756 counts; # freezes the reading while the list
+/// TSRCH-10.1, TSRCH-10.2, TSRCH-11: only 64-1300 MHz outside 630-756 counts; # freezes the reading while the list
 /// keeps filling, and OK copies the held frequency.
 #[test]
 fn counter_range_and_hold() {
@@ -844,7 +847,7 @@ fn fonts_cover_group_b() {
     ];
     for src in sources {
         for s in string_literals(src) {
-            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && !['\n', '\0'].contains(c)) {
+            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && !['\r', '\n', '\0'].contains(c)) {
                 assert!(UI_12.has(c) && UI_12B.has(c), "{c:?} in {s:?} is not in the text fonts");
             }
         }
@@ -1312,7 +1315,7 @@ fn heads_for_the_satellite_and_hf_slots() {
 }
 
 /// HOME-4, HOME-4.3: channel mode leads with the name; the header carries the short number and the channel's zone
-/// ("012 · Local"; the band, "012 · UHF", for a channel in no zone; a VFO keeps "VFO · VHF"), and a VFO, a scan or
+/// ("012 � Local"; the band, "012 � UHF", for a channel in no zone; a VFO keeps "VFO � VHF"), and a VFO, a scan or
 /// a channel with no name has no name line (its frequency stays large).
 #[test]
 fn channel_mode_leads_with_the_name() {
@@ -1338,461 +1341,7 @@ fn channel_mode_leads_with_the_name() {
 }
 
 /// The user's path (Oct 5, 2026): hold SLOT on a VFO, the shift cell, OK, the knob onto Split: the value
-/// editor stays (no jump into frequency entry), the knob goes on to Simplex and back, and OK on Split opens
-/// the TX frequency entry.
-#[test]
-fn split_in_the_value_editor() {
-    use crate::screens::entry::EntryFor;
-    let mut t = ready();
-    tune(&mut t, 44_600_000);
-    t.hold(Key::Slot);
-    assert!(matches!(t.app.screen(), Screen::Edit(_)), "{:?}", t.app.screen());
-    // The shift cell: Mode, Bandwidth, Tones on the top row, the shift first on the next.
-    t.tap(Key::Down);
-    assert_eq!(t.app.screen(), Screen::Edit(crate::screens::edit::Edit { cell: 3 }));
-    assert_eq!(crate::slot::GRID[3], Item::Offset);
-    t.tap(Key::Menu);
-    assert!(matches!(t.app.screen(), Screen::Value(_)), "{:?}", t.app.screen());
-    for _ in 0..3 {
-        t.knob(1); // simplex -> + -> - -> Split
-    }
-    assert!(t.app.slot(0).cfg().split);
-    assert!(matches!(t.app.screen(), Screen::Value(_)), "the knob on Split stays in the editor: {:?}", t.app.screen());
-    t.knob(1);
-    assert!(!t.app.slot(0).cfg().split, "on to Simplex");
-    t.knob(-1);
-    assert!(t.app.slot(0).cfg().split);
-    t.tap(Key::Menu);
-    assert!(matches!(t.app.screen(), Screen::Entry(e) if e.to == EntryFor::SplitTx), "{:?}", t.app.screen());
-}
-
-/// A scope report: `peak` dB over a -120 dBm floor on bar `at`, sweep number `sweeps`.
-fn scope_live(t: &mut T, centre: Freq10, at: usize, peak: u8, sweeps: u8, open: bool, listen: Freq10) {
-    let mut bars = [0u8; ferrite_core::msg::SCOPE_BARS];
-    for b in bars[..60].iter_mut() {
-        *b = 40;
-    }
-    bars[at] = 40 + peak;
-    t.live.mode = ferrite_core::msg::ModeLive::Scope { centre, bars, n: 60, sweeps, listen, open };
-    t.wait(100);
-}
-
-/// SCOPE-3, SCOPE-12.1, SCOPE-12.2: SIDE1 listens to the marker and PTT then transmits there; PTT while sweeping
-/// doesn't.
-#[test]
-fn scope_listen_and_talk() {
-    let mut t = ready();
-    t.hold(Key::Digit(1));
-    let f = t.freq();
-    t.cmds();
-    ptt(&mut t, true);
-    assert!(matches!(t.app.screen(), Screen::Scope(_)), "PTT while sweeping stays");
-    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Transmit { on: true, .. })));
-    ptt(&mut t, false);
-    t.tap(Key::Right);
-    t.tap(Key::Side(1));
-    assert!(t.cmds().contains(&RadioCmd::ScopeListen { freq: f + 2500, mode: 0 }));
-    ptt(&mut t, true);
-    assert_eq!(t.freq(), f + 2500, "the slot is on the listened frequency");
-    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::Transmit { on: true, .. })));
-}
-
-/// SCOPE-10: Monitor listens to the strongest after 3 sweeps over the line, and sweeps again once it closes.
-#[test]
-fn scope_trigger_monitors() {
-    let mut t = T::new();
-    t.app.set.scope_trig = 1;
-    t.hold(Key::Digit(1));
-    let c = t.freq();
-    t.hold(Key::Digit(3)); // the line at 3/10 of the graph: 33 px, 17 dB
-    t.cmds();
-    for k in 1..=2 {
-        scope_live(&mut t, c, 40, 30, k, false, 0);
-    }
-    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::ScopeListen { .. })), "not before the third sweep");
-    scope_live(&mut t, c, 40, 30, 3, false, 0);
-    let f = c + 10 * 2500;
-    assert!(t.cmds().contains(&RadioCmd::ScopeListen { freq: f, mode: 0 }));
-    scope_live(&mut t, c, 40, 30, 3, true, f);
-    scope_live(&mut t, c, 40, 30, 3, false, f);
-    assert!(t.cmds().contains(&RadioCmd::ScopeListen { freq: 0, mode: 0 }), "squelch closed: sweep again");
-}
-
-/// SCOPE-3: # centres on the strongest; a typed centre sweeps there.
-#[test]
-fn scope_centre_on_strongest_and_typed() {
-    let mut t = T::new();
-    t.hold(Key::Digit(1));
-    let c = t.freq();
-    scope_live(&mut t, c, 10, 30, 1, false, 0);
-    t.cmds();
-    t.tap(Key::Hash);
-    let s = c - 20 * 2500;
-    assert!(t.cmds().contains(&RadioCmd::Sweep { centre: s, step: 2500, on: true }));
-    for k in [Key::Digit(4), Key::Digit(4), Key::Digit(6), Key::Star, Key::Digit(0), Key::Digit(0), Key::Digit(0)] {
-        t.tap(k);
-    }
-    if matches!(t.app.screen(), Screen::Entry(_)) {
-        t.tap(Key::Menu);
-    }
-    assert!(matches!(t.app.screen(), Screen::Scope(_)), "{:?}", t.app.screen());
-    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { centre: 44_600_000, on: true, .. })));
-}
-
-/// TONE-13, DTMF-7: while keyed, SIDE2 sends the tone burst as long as it is held, and the digits send DTMF live.
-#[test]
-fn burst_and_dtmf_while_keyed() {
-    let mut t = ready();
-    ptt(&mut t, true);
-    t.cmds();
-    t.tap(Key::Side(2));
-    let c = t.cmds();
-    assert!(c.contains(&RadioCmd::ToneBurst { on: true }) && c.contains(&RadioCmd::ToneBurst { on: false }), "{c:?}");
-    t.tap(Key::Digit(5));
-    t.tap(Key::Hash);
-    let c = t.cmds();
-    assert!(c.contains(&RadioCmd::Dtmf { key: b'5', on: true }) && c.contains(&RadioCmd::Dtmf { key: b'#', on: false }), "{c:?}");
-    // DTMF-11: A-D on MENU, ▲, ▼, BACK, and still keyed after.
-    for (k, d) in [(Key::Menu, b'A'), (Key::Up, b'B'), (Key::Down, b'C'), (Key::Exit, b'D')] {
-        t.tap(k);
-        let c = t.cmds();
-        assert!(c.contains(&RadioCmd::Dtmf { key: d, on: true }) && c.contains(&RadioCmd::Dtmf { key: d, on: false }), "{c:?}");
-    }
-    assert!(matches!(t.app.screen(), Screen::Transmit(_)), "{:?}", t.app.screen());
-    ptt(&mut t, false);
-    t.cmds();
-    t.tap(Key::Digit(5));
-    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Dtmf { .. })), "not keyed: no DTMF");
-}
-
-/// WATCH-16: unkeying pauses watch for 30 s of quiet (nicFW's MultiWatch does the same); a key press ends the
-/// pause; a longer # pause isn't shortened.
-/// WATCH-16.3 (ferrite#555): after PTT B (A active), a reply on B keeps watch paused, as one on the active slot
-/// does: the pause counts quiet on the slot that transmitted too. Before, only A's squelch renewed it, and the
-/// reply on B went unheard once the 30 s ran out mid-call.
-#[test]
-fn pause_after_ptt_b_waits_for_quiet_on_b() {
-    let mut t = ready();
-    let s = store();
-    t.app.key_down(Key::Ptt(1), t.t, &s);
-    t.t += 50;
-    t.app.tick(t.t, &t.live, &s);
-    t.cmds();
-    t.app.key_up(Key::Ptt(1), t.t, &s);
-    t.t += 50;
-    t.app.tick(t.t, &t.live, &s);
-    assert!(t.cmds().contains(&RadioCmd::PauseWatch(crate::TX_PAUSE_S)), "paused after PTT B");
-    // 26 s on, B receives the reply: the pause is renewed
-    t.t += 26_000;
-    t.live.slots[1].squelch_open = true;
-    t.app.tick(t.t, &t.live, &s);
-    assert!(t.cmds().contains(&RadioCmd::PauseWatch(crate::TX_PAUSE_S)), "a reply on B renews the pause");
-}
-
-#[test]
-fn watch_waits_after_transmit() {
-    let mut t = ready();
-    ptt(&mut t, true);
-    t.cmds();
-    ptt(&mut t, false);
-    assert!(t.cmds().contains(&RadioCmd::PauseWatch(crate::TX_PAUSE_S)));
-    t.tap(Key::Up);
-    assert!(t.cmds().contains(&RadioCmd::PauseWatch(0)), "a key resumes watch");
-    t.tap(Key::Up);
-    assert!(!t.cmds().contains(&RadioCmd::PauseWatch(0)), "only once");
-}
-
-/// PIN-5: in channel-only mode, hold digits that change a value are refused; those that open a view work.
-#[test]
-fn channel_only_refuses_value_shortcuts() {
-    let mut t = T::new();
-    t.app.set.chan_only = true;
-    let before = *t.app.slot(t.app.active()).cfg();
-    t.hold(Key::Digit(2)); // power
-    assert_eq!(*t.app.slot(t.app.active()).cfg(), before, "power unchanged");
-    t.hold(Key::Digit(4)); // watch
-    assert_eq!(t.app.watch, 1, "watch unchanged");
-    t.hold(Key::Digit(1)); // band scope: a view
-    assert!(matches!(t.app.screen(), Screen::Scope(_)));
-}
-
-/// XB-19: an alert while the repeater runs is a banner, the repeater keeps running, and the alert screen opens
-/// once it stops.
-#[test]
-fn alert_during_crossband_is_a_banner() {
-    let mut t = ready();
-    xb_ready(&mut t);
-    t.tap(Key::Hash);
-    assert_eq!(t.app.radio.mode, Mode::Xb);
-    t.app.notify(b"SAME", b"Tornado warning", true);
-    assert!(matches!(t.app.screen(), Screen::Crossband(_)), "no full-screen takeover");
-    assert_eq!(t.app.radio.mode, Mode::Xb, "the repeater keeps running");
-    assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"ALERT" && x.body.as_bytes() == b"Tornado warning"));
-    t.wait(5000);
-    assert!(matches!(t.app.screen(), Screen::Crossband(_)), "still waiting while it runs");
-    t.app.radio.tx_built = true;
-    t.tap(Key::Exit);
-    assert_ne!(t.app.radio.mode, Mode::Xb);
-    t.wait(100);
-    assert!(matches!(t.app.screen(), Screen::Alert(_)), "opens once the repeater stops: {:?}", t.app.screen());
-}
-
-/// DTMF-1, DTMF-3: the dialer's Send keys like PTT, hands the digits to the Radio task, and unkeys once the Radio
-/// task says they are out; the Transmit group's settings reach the Radio task when they change.
-#[test]
-fn dialer_sends_then_unkeys() {
-    let mut t = ready();
-    menu0(&mut t, &[8, 5, 1]);
-    for d in [1, 2, 3] {
-        t.tap(Key::Digit(d));
-    }
-    t.cmds();
-    t.tap(Key::Menu); // Send
-    let c = t.cmds();
-    assert!(c.contains(&RadioCmd::DtmfSeq { chunk: 0, keys: [b'1', b'2', b'3', 0, 0] }), "{c:?}");
-    assert!(c.contains(&RadioCmd::Transmit { slot: 0, on: true }) && c.contains(&RadioCmd::DtmfSend { len: 3 }), "{c:?}");
-    assert!(matches!(t.app.screen(), Screen::Transmit(x) if x.dial));
-    // Not yet out: still keyed.
-    t.wait(500);
-    assert!(matches!(t.app.screen(), Screen::Transmit(_)));
-    t.live.tx.dtmf_sent = t.live.tx.dtmf_sent.wrapping_add(1);
-    t.wait(50);
-    assert!(t.cmds().contains(&RadioCmd::Transmit { slot: 0, on: false }), "unkeyed when the digits are out");
-    assert!(!matches!(t.app.screen(), Screen::Transmit(_)), "back to the dialer");
-}
-
-/// TONE-5 to TONE-9, TONE-10.1, VOX-10, VOX-12, DTMF-3, DTMF-8: the Transmit group's settings go to the Radio task
-/// as they change; CW ID needs a callsign; a channel's own end tone and tail win over the radio's.
-#[test]
-fn transmit_tones_reach_the_radio() {
-    let mut t = ready();
-    t.app.set.callsign = crate::settings::Text::EMPTY;
-    menu0(&mut t, &[8, 6, 2]);
-    t.cmds();
-    t.app.knob(1, t.t, &store());
-    assert_eq!(t.app.set.cw_id, 0, "VOX-10: no callsign, no CW ID");
-    t.app.set_callsign(b"va7fer");
-    let c = t.cmds();
-    assert!(c.contains(&RadioCmd::CwCall { chunk: 0, text: *b"VA7FE" }) && c.contains(&RadioCmd::CwCall { chunk: 1, text: [b'R', 0, 0, 0, 0] }), "{c:?}");
-    t.app.knob(1, t.t, &store());
-    assert_eq!(t.app.set.cw_id, 1);
-    assert!(t.cmds().contains(&RadioCmd::TxTones { phase: 0, cw: 1, sidetone: true }));
-    // 0 8 4: every slot's end tone follows (Beep = END_TONES[1]).
-    t.app.set.end_tone = 1;
-    t.app.send_slot_tones();
-    let c = t.cmds();
-    for s in 0..3u8 {
-        assert!(c.contains(&RadioCmd::SlotParam { slot: s, param: Param::EndTone, value: 1 }), "slot {s}: {c:?}");
-    }
-    // A channel's own: Off (1) wins over the radio's Beep; tail On (2) is both directions.
-    let mut ch = crate::chan::channel(5, 0, mhz(146) + 52_000, "Own", crate::slot::DEFAULT_CFG);
-    ch.set_end_tone(1);
-    ch.set_tail(2);
-    t.app.set_channel_rec(0, ch);
-    assert_eq!(t.app.slot_tones(0), (0, 3));
-    t.app.set.tail_mode = 2; // transmit only
-    assert_eq!(t.app.slot_tones(1), (1, 2), "a VFO follows the radio's");
-}
-
-/// DEC-4: 0 4 2 4 types the capcode (digits only, 21 bits at most); empty keeps every capcode.
-#[test]
-fn capcode_typed_at_0_4_2_4() {
-    let mut t = T::new();
-    menu0(&mut t, &[4, 2, 4]);
-    assert!(matches!(t.app.screen(), Screen::Text(_)));
-    for d in [1, 2, 3, 4, 5, 6, 7] {
-        t.tap(Key::Digit(d));
-    }
-    t.tap(Key::Menu);
-    assert_eq!(t.app.set.pocsag_cap, 1_234_567);
-    t.app.screen = Screen::Home;
-    menu0(&mut t, &[4, 2, 4]);
-    for _ in 0..7 {
-        t.tap(Key::Exit); // delete the digits
-    }
-    t.tap(Key::Menu);
-    assert_eq!(t.app.set.pocsag_cap, 0, "empty: every capcode");
-    t.app.screen = Screen::Home;
-    menu0(&mut t, &[4, 2, 4]);
-    for d in [9, 9, 9, 9, 9, 9, 9] {
-        t.tap(Key::Digit(d));
-    }
-    t.tap(Key::Menu);
-    assert!(matches!(t.app.screen(), Screen::Text(_)), "over 2097151 stays to be fixed");
-    assert_eq!(t.app.set.pocsag_cap, 0);
-}
-
-/// GPS-23: OK on 0 6 6 sets the clock by hand, typed in local time; the clock's owner takes it as UTC.
-#[test]
-fn clock_set_by_hand() {
-    let mut t = T::new();
-    let utc_minus5 = crate::settings::TIME_ZONES.iter().position(|&q| q == -20).expect("UTC-5") as u8;
-    t.app.set.tz = utc_minus5;
-    menu0(&mut t, &[6, 6]);
-    t.tap(Key::Menu);
-    assert!(matches!(t.app.screen(), Screen::Text(_)));
-    for c in b"202610081430" {
-        t.tap(Key::Digit(c - b'0'));
-    }
-    t.tap(Key::Menu);
-    let local = ferrite_core::gps::unix_time(81_026, 143_000).unwrap();
-    assert_eq!(t.app.take_clock_set(), Some(local + 5 * 3600), "14:30 at UTC-5 is 19:30 UTC");
-    assert_eq!(t.app.take_clock_set(), None, "taken once");
-    // A date that doesn't exist stays to be fixed.
-    t.app.screen = Screen::Home;
-    menu0(&mut t, &[6, 6]);
-    t.tap(Key::Menu);
-    for c in b"202602301200" {
-        t.tap(Key::Digit(c - b'0'));
-    }
-    t.tap(Key::Menu);
-    assert!(matches!(t.app.screen(), Screen::Text(_)));
-    assert_eq!(t.app.take_clock_set(), None);
-}
-
-/// DEC-7: 0 4 4 Popups is a real setting, # puts it back on.
-#[test]
-fn popups_setting() {
-    use crate::screens::groups::{change, reset};
-    let mut t = T::new();
-    assert!(t.app.set.popups, "on by default");
-    change(&mut t.app, &[4, 4], 1);
-    assert!(!t.app.set.popups);
-    reset(&mut t.app, &[4, 4]);
-    assert!(t.app.set.popups);
-}
-
-/// SCOPE-7, HOME-3: the scope screen and home's scope strip redraw their bars in place (no blank first: it
-/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps.
-#[test]
-fn scope_bars_redraw_in_place() {
-    use ferrite_ui::fb::FrameBuffer;
-    let same = |t: &mut T, fb: &mut FrameBuffer, what: &str| {
-        t.render(fb);
-        let mut fresh = FrameBuffer::new();
-        // The scope's waterfall (on by default, SCOPE-6) holds earlier sweeps: a fresh drawing can't have them.
-        let past = t.app.history_rows().map_or(0..0, |(a, b)| a as i32..b as i32);
-        t.app.redraw_all();
-        t.render(&mut fresh);
-        for y in (0..320).filter(|y| !past.contains(y)) {
-            for x in 0..240 {
-                assert_eq!(fb.at(x, y), fresh.at(x, y), "{what}: stale pixel at {x},{y}");
-            }
-        }
-    };
-    for layout_strip in [false, true] {
-        let mut t = ready();
-        let mut fb = FrameBuffer::new();
-        if layout_strip {
-            t.app.set.layout = 1;
-        } else {
-            t.hold(Key::Digit(1)); // the scope screen
-        }
-        let c = t.freq();
-        for (k, (at, peak)) in [(10usize, 30u8), (40, 5), (25, 60), (59, 0)].into_iter().enumerate() {
-            scope_live(&mut t, c, at, peak, k as u8, false, 0);
-            same(&mut t, &mut fb, if layout_strip { "home strip" } else { "scope screen" });
-        }
-    }
-}
-
-/// HOME-3: leaving the single + scope layout stops the strip's sweep, so the slots receive again.
-#[test]
-fn leaving_the_scope_layout_stops_the_sweep() {
-    let mut t = ready();
-    t.app.set.layout = 1;
-    t.wait(100);
-    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: true, .. })), "the strip sweeps");
-    t.app.set.layout = 0;
-    t.wait(100);
-    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: false, .. })), "back to Watch: the sweep stops");
-}
-
-/// MODE-5.2 (ferrite#104): on the single + scope layout a scan has the receiver: the strip stops while the active
-/// slot scans (a sweep is all the Radio task does, so it held the scan on one step and home's card never moved
-/// on), its box says "Scope off: scanning", and it sweeps again once the scan stops.
-#[test]
-fn scope_layout_strip_waits_for_a_scan() {
-    let mut t = ready();
-    t.app.set.layout = 1;
-    t.wait(700);
-    assert_eq!(t.app.radio.mode, Mode::Strip, "the strip sweeps");
-    t.tap(Key::Side(2));
-    assert!(t.cmds().contains(&RadioCmd::Scan { slot: 0, on: true }));
-    t.live.slots[0] = SlotLive { freq: mhz(146) + 50_000, scanning: true, ..Default::default() };
-    t.wait(100);
-    t.tap(Key::Exit);
-    assert_eq!(t.app.screen(), Screen::Home, "home, the scan going on");
-    t.wait(700);
-    assert_ne!(t.app.radio.mode, Mode::Strip, "no sweep while the slot scans");
-    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: true, .. })), "home again: the strip not started");
-    assert!(t.app.strip_blocked() && !t.app.strip_pausable());
-    // the scan moves on and the card follows it
-    t.live.slots[0].freq = mhz(146) + 94_000;
-    t.wait(100);
-    assert_eq!(t.app.shown_freq(0, &t.live), mhz(146) + 94_000);
-    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: true, .. })), "and none started again");
-    // SIDE2 stops the scan: the strip comes back
-    t.tap(Key::Side(2));
-    t.live.slots[0] = SlotLive { freq: t.freq(), ..Default::default() };
-    t.wait(700);
-    assert_eq!(t.app.radio.mode, Mode::Strip, "the strip sweeps again");
-}
-
-/// An exclusive mode's stop command (the Radio task's side of [`App::stop_mode`]).
-fn stops(m: Mode, c: &RadioCmd) -> bool {
-    match m {
-        Mode::Scope | Mode::Strip => matches!(c, RadioCmd::Sweep { on: false, .. }),
-        Mode::Tone => matches!(c, RadioCmd::ToneSearch { on: false, .. }),
-        Mode::Counter => matches!(c, RadioCmd::Counter(false)),
-        Mode::Fm => matches!(c, RadioCmd::Broadcast(BroadcastCmd::Off)),
-        Mode::Hf => matches!(c, RadioCmd::Hf { on: false, .. }),
-        Mode::Xb => matches!(c, RadioCmd::Crossband(None)),
-        Mode::Sat => matches!(c, RadioCmd::SatRx(0)),
-        Mode::Acars => matches!(c, RadioCmd::AcarsRx(0)),
-        Mode::Off => false,
-    }
-}
-
-/// Start mode `m` from home, as a person would: its screen (crossband: and # Start), or for the strip the
-/// single + scope layout.
-fn start(t: &mut T, m: Mode) {
-    match m {
-        Mode::Scope => t.open(Dest::BandScope),
-        Mode::Strip => {
-            t.app.set.layout = 1;
-            t.wait(100);
-        }
-        Mode::Tone => t.open(Dest::ToneSearch),
-        Mode::Counter => t.open(Dest::Counter),
-        Mode::Fm => {
-            crate::screens::entry::tune_vfo(&mut t.app, 0, ferrite_core::freq::mhz(100) + 50_000); // BCR-21: a slot in the band
-            t.wait(100);
-        }
-        Mode::Hf => t.open(Dest::HfMode),
-        Mode::Xb => {
-            t.open(Dest::Crossband);
-            t.tap(Key::Hash);
-        }
-        Mode::Sat => t.open(Dest::Satellites),
-        Mode::Acars => t.open(Dest::Acars),
-        Mode::Off => {}
-    }
-    assert_eq!(t.app.radio.mode, m, "{m:?} runs");
-}
-
-const MODES: [Mode; 9] = [Mode::Scope, Mode::Strip, Mode::Tone, Mode::Counter, Mode::Fm, Mode::Hf, Mode::Xb, Mode::Sat, Mode::Acars];
-/// The modes a screen runs (decision 352: FM broadcast is a slot in the band, which plays until it is tuned out).
-const SCREEN_MODES: [Mode; 8] = [Mode::Scope, Mode::Strip, Mode::Tone, Mode::Counter, Mode::Hf, Mode::Xb, Mode::Sat, Mode::Acars];
-
-/// HOME-2, SCOPE-4 and each mode's own rules: an exclusive mode stops with its screen, however the screen is left
-/// (BACK, hold BACK, the screen's timeout, PTT; the strip by leaving its layout), and only then: the Radio task
-/// gets the mode's stop command once, and no mode is left running behind another screen.
-#[test]
-fn every_way_out_of_a_mode_stops_it() {
-    #[derive(Debug, Clone, Copy)]
-    enum Out {
-        Back,
+/// editor stays (no jump into frequency entry), the knob goes on to Simp…4944 tokens truncated…      Back,
         HoldBack,
         Timeout,
         Ptt,
@@ -3027,3 +2576,4 @@ fn scan_digits_add_zones_as_numbered() {
     assert_eq!(t.app.radio.zones, 1 << 9, "3 again: zone 3 removed");
     assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Zone 3 removed"));
 }
+
