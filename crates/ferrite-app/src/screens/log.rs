@@ -36,9 +36,10 @@ impl Log {
         Log { cur: Cursor::default(), filter: 0, detail: false }
     }
 
-    /// DEC-22: Pages, the log on its POCSAG filter.
-    pub fn pages() -> Self {
-        let i = Src::ALL.iter().position(|&s| s == Src::Pocsag).unwrap_or(0);
+    /// DEC-22: open pager pages directly on the selected decoder's source.
+    pub fn pages(p2000: bool) -> Self {
+        let source = if p2000 { Src::P2000 } else { Src::Pocsag };
+        let i = Src::ALL.iter().position(|&s| s == source).unwrap_or(0);
         Log { filter: i as u8 + 1, ..Log::new() }
     }
 

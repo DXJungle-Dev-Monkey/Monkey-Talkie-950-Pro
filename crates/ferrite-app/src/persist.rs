@@ -191,8 +191,10 @@ macro_rules! settings_fields {
             pause_time, spare_lock, busy_default, smeter_dbm, ch_display, scan_down, scan_return_hit,
             msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el,
             decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool,
-            theme_color, air_freq, p2000_mode, p2000_freq, p2000_cap, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
+            theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
             tx_hpf, preemph, rx_hpf, deemph, spk_gain, permit_vol, rx_gate,
+            // Keep Ferrite's 0.9.15 fields in their original positions; DX Jungle fields append after them.
+            p2000_mode, p2000_freq, p2000_cap,
         } }
     };
 }

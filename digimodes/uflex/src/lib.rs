@@ -496,10 +496,12 @@ impl Receiver {
     }
 
     /// Process one discriminator sample without invoking the page callback.
-    /// Keeping frame parsing and UI/event publication in separate calls avoids
+    /// Returns true at a completed data frame, when pages or fragment expiry
+    /// need draining. Keeping frame parsing and UI/event publication separate avoids
     /// stacking the large FLEX frame parser with the event queue callback.
     #[inline(never)]
-    pub fn push_sample(&mut self, x: i16) {
+    pub fn push_sample(&mut self, x: i16) -> bool {
+        let mut frame_end = false;
         let dc = self.dc;
         self.dc += ((x as i32) - dc) >> 11;
         let high = (x as i32) >= dc;
@@ -554,7 +556,7 @@ impl Receiver {
                 self.no_crossing_symbols = 0;
                 if self.debug { self.stats.lost_syncs = self.stats.lost_syncs.saturating_add(1); }
             } else {
-                let frame_end = matches!(self.frame.state, State::Data) && self.frame.data_bit + 1 == DATA_BITS;
+                frame_end = matches!(self.frame.state, State::Data) && self.frame.data_bit + 1 == DATA_BITS;
                 if frame_end { self.fragments.on_frame(); }
                 if self.frame.symbol(symbol, confidence, &mut self.stats, self.debug) {
                     self.sync = 0;
@@ -562,6 +564,7 @@ impl Receiver {
                 }
             }
         }
+        frame_end
     }
 
     /// Return one completed page after sample processing has unwound.
