@@ -82,7 +82,10 @@ fn texts() {
     rs_files(std::path::Path::new("src"), &mut files);
     let mut lits: Vec<Lit> = Vec::new();
     for f in &files {
-        let src = std::fs::read_to_string(f).unwrap();
+        // The text-pack scanner walks every Rust file under `src`, including
+        // archived or otherwise uncompiled source files. Keep one such file
+        // from aborting the whole firmware build if it contains legacy bytes.
+        let src = String::from_utf8_lossy(&std::fs::read(f).unwrap()).into_owned();
         let b = src.as_bytes();
         let mut i = 0;
         // The terminal's refusals, `no!(t, "...", ...)` (term/cmd.rs), go through `txt!` too.
