@@ -21,7 +21,7 @@ fn assert_packet(p:&Packet) {
 }
 #[test]
 fn web_audio_all_profiles() {
-    for pcm in [include_bytes!("jl1/web-0.pcm").as_slice(),include_bytes!("jl1/web-1.pcm").as_slice(),include_bytes!("jl1/web-2.pcm").as_slice()] {
+    for pcm in [include_bytes!("../../../tools/test-data/jl1/web-0.pcm").as_slice(),include_bytes!("../../../tools/test-data/jl1/web-1.pcm").as_slice(),include_bytes!("../../../tools/test-data/jl1/web-2.pcm").as_slice()] {
         let mut rx=Rx::new();let mut heard=0;
         for chunk in pcm.chunks_exact(2) {
             let x=i16::from_le_bytes([chunk[0],chunk[1]]);
