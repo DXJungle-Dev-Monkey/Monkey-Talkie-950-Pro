@@ -1,0 +1,26 @@
+name: JL1 UI reference generation
+on:
+  push:
+    branches: ["codex/jl1-tool-mt1.0.5"]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Render simulator screenshots for review
+        run: |
+          cargo metadata --format-version 1 -Zbuild-std=core -Zbuild-std-features=optimize_for_size --filter-platform thumbv7em-none-eabihf > /dev/null
+          FERRITE_BLESS=1 cargo test -p ferrite-sim --test golden --locked -- --nocapture
+      - name: Report only newly rendered or changed PNGs
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, subprocess
+          paths = set(subprocess.check_output(['git', 'diff', '--name-only', '--', 'sim/golden'], text=True).splitlines())
+          paths.update(subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', 'sim/golden'], text=True).splitlines())
+          for path in sorted(paths):
+              if path.endswith('.png') and pathlib.Path(path).is_file():
+                  print('JL1_SCREENSHOT ' + path + ' ' + base64.b64encode(pathlib.Path(path).read_bytes()).decode())
+          PY
