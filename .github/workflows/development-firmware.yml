@@ -55,6 +55,7 @@ jobs:
           python3 -m unittest tools/test_ffw.py || status=1
           node --test docs/test/flasher-utils.test.mjs || status=1
           cargo metadata --format-version 1 -Zbuild-std=core -Zbuild-std-features=optimize_for_size --filter-platform thumbv7em-none-eabihf > /dev/null || status=1
+          cargo test -p ferrite-core --test jl1 --locked || status=1
           cargo test --locked || status=1
           cargo test -p uflex --locked || status=1
           if [ -f target/golden-diff/settings.golden.new ]; then

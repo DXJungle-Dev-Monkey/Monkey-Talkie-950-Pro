@@ -60,7 +60,7 @@ impl App {
         let body=if cq {call}else{&self.jl1.draft[..self.jl1.len as usize]};
         let id=self.jl1.id.wrapping_add(1).max(1);
         let Some(p)=jl1::broadcast(call,body,id,cq) else {
-            self.show_toast(b"JL1 not sent",b"Check callsign / text",false);return false;
+            self.show_toast(b"JL1 not sent",b"Check call/text",false);return false;
         };
         // One frame at normal speed (QPSK), never a retransmission.
         self.jl1.id=id; self.jl1.pending=Some(p);self.jl1.busy=true;self.jl1.stop=false;self.jl1.status=1;
