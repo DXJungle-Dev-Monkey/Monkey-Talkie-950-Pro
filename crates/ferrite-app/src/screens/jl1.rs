@@ -89,20 +89,32 @@ impl View for Jl1 {
         }
     }
     fn render(self,app:&mut App,lcd:&mut impl Panel,_:&Cx<impl ChannelStore>) {
+        // Header and body redraw separately: a key press must not repaint
+        // (and re-send over SPI) the frequency header as well.
+        let head=Mix::new().h(&app.jl1.freq).get();
+        if app.dirty(R_TOP,head){
+            let mut f=Buf::<16>::new();
+            super::lists::mhz_text(app.jl1.freq,&mut f); f.push(b" FM");
+            ferrite_ui::canvas::banded(lcd,0,22,240,42,BG,|lcd|{
+                lcd.text4(8,41,f.as_bytes(),&UI_15B,TEXT,BG);
+                lcd.text4(8,57,b"DX Jungle  |  Broadcast",&UI_12,SUB,BG);
+                lcd.fill(0,63,240,1,LINE);
+            });
+        }
         let state=&app.jl1;
-        let hash=Mix::new().h(&self).h(&state.freq).h(&state.version).h(&state.status).h(&state.len).h(&state.draft).get();
-        if !app.dirty(R_TOP,hash){return;}
+        let hash=Mix::new().h(&self).h(&state.version).h(&state.status).h(&state.len).h(&state.draft).get();
+        if !app.dirty(R_PAGE,hash){return;}
         let s=&app.jl1;
-        let mut f=Buf::<16>::new();
-        super::lists::mhz_text(s.freq,&mut f); f.push(b" FM");
-        ferrite_ui::canvas::banded(lcd,0,22,240,276,BG,|lcd|{
-            lcd.text4(8,41,f.as_bytes(),&UI_15B,TEXT,BG);
-            lcd.text4(8,57,b"DX Jungle  |  Broadcast",&UI_12,SUB,BG);
-            lcd.fill(0,63,240,1,LINE);
+        ferrite_ui::canvas::banded(lcd,0,64,240,234,BG,|lcd|{
             if self.page==1 {
                 lcd.text4(8,86,b"Send to all stations",&UI_15B,TEXT,BG);
-                lcd.text4(8,113,b"1  Callsign (CQ)",&UI_15B,if self.pick==0 {BLUE}else{TEXT},BG);
-                lcd.text4(8,143,b"2  Free text",&UI_15B,if self.pick==1 {BLUE}else{TEXT},BG);
+                // Filled selection row, as every other list (screens/lists.rs):
+                // blue text alone is invisible in the night theme, where
+                // BLUE and TEXT are the same ink.
+                for (i,label,y) in [(0u8,&b"1  Callsign (CQ)"[..],113),(1,&b"2  Free text"[..],143)] {
+                    if self.pick==i { lcd.fill(0,y-19,240,28,BLUE); }
+                    lcd.text4(8,y,label,&UI_15B,if self.pick==i {BLUE_FG}else{TEXT},if self.pick==i {BLUE}else{BG});
+                }
                 lcd.text4(8,179,app.set.callsign.as_bytes(),&UI_12,SUB,BG);
             } else if self.page==2 {
                 lcd.text4(8,84,b"Free text - one packet",&UI_15B,TEXT,BG);

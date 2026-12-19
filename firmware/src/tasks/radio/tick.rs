@@ -491,7 +491,7 @@ impl Radio {
         // catch a packet's carrier within its turn), opens at once; ordinary receive keeps stock's open delay.
         for n in 0..2u8 {
             if let Some((s, _)) = self.tuned[n as usize] {
-                let fast = self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.aprs_slots & 1 << s != 0;
+                let fast = self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || (self.aprs_slots | self.jl1_slots) & 1 << s != 0;
                 self.open_delay(n, fast);
             }
         }
@@ -505,7 +505,7 @@ impl Radio {
         // APRS-56.5: and the APRS slot's chip from its first open reading, before the slot opens (the capture starts
         // then too): muted until the watch picked it, the decoder lost a packet's first 40-50 ms of flags.
         let aprs_arming = (0..2u8).find(|&n| {
-            listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.aprs_slots & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
+            listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| (self.aprs_slots | self.jl1_slots) & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
         });
         let home = ferrite_core::audioout::Home {
             tuned: self.tuned.map(|t| t.map(|(s, _)| s)),

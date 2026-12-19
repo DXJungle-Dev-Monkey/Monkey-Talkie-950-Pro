@@ -66,6 +66,10 @@ pub enum RadioCmd {
     /// The APRS slot, a bit per slot (C while APRS mode, KISS or beacons hold it): its squelch listens with the
     /// open delay at 0 (SQL-17, decision 181).
     AprsSlot(u8),
+    /// The JL1 tool's slot while it is open, a bit per slot: like the APRS slot, its squelch opens with no
+    /// delay and its audio reaches the decoder from the first open reading, so the 53 ms preamble and the
+    /// header are not clipped by the ordinary squelch/watch path.
+    Jl1Slot(u8),
     /// Start or stop scanning in a slot.
     Scan { slot: u8, on: bool },
     /// SCAN-27 (ferrite#83): a range preset for the slot's next scan, a part at a time (a command is 8 bytes):

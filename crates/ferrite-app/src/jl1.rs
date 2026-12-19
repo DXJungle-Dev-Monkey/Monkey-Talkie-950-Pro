@@ -38,11 +38,13 @@ impl App {
         self.send_slot(s);
         self.out.push(RadioCmd::Watch(self.watch_mask()));
         self.out.push(RadioCmd::Awake(1 << s));
+        self.out.push(RadioCmd::Jl1Slot(1 << s));
         true
     }
     pub fn jl1_close(&mut self) {
         if !self.jl1.open || self.jl1.busy {return;}
         self.jl1.open=false;self.jl1.pending=None;self.jl1.stop=false;
+        self.out.push(RadioCmd::Jl1Slot(0));
         self.send_slot(self.jl1.slot);
         self.out.push(RadioCmd::Watch(self.watch_mask()));
         self.send_aprs_slot();

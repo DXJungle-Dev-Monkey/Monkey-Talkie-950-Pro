@@ -324,12 +324,12 @@ fn viterbi(llr:&[u8],bytes:&mut [u8]) {
 /// Streaming sync by normalized correlation with the known second preamble.
 /// No CFO correction: this implementation is for demodulated FM audio only.
 pub struct Rx {
-    ring:[i16;2*(SYM+16)], at:usize, count:usize, peak:f32, age:u8,
+    ring:[i16;2*(SYM+16)], at:usize, count:usize, peak:f32, age:u8, energy:f32,
     buf:[i16;SYM], used:usize, phase:u8, index:usize, speed:u8, len:usize,
     llr:[u8;LLR_BYTES], first:i16, have_first:bool,
 }
 impl Rx {
-    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;LLR_BYTES],first:0,have_first:false}}
+    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,energy:0.0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;LLR_BYTES],first:0,have_first:false}}
     /// Initialize directly in the shared decoder slot. Every field is an integer,
     /// float, bool or array thereof; zero is valid for each (including padding).
     /// Avoid a large temporary on the DSP interrupt's stack.
@@ -337,30 +337,44 @@ impl Rx {
         // SAFETY: all fields have a valid all-zero representation.
         unsafe { core::ptr::write_bytes(dst.as_mut_ptr(), 0, 1); }
     }
-    pub fn reset(&mut self) {self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.used=0;self.index=0;self.have_first=false;}
+    pub fn reset(&mut self) {self.ring=[0;2*(SYM+16)];self.at=0;self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.energy=0.0;self.used=0;self.index=0;self.have_first=false;}
     pub fn feed24(&mut self, data:&[i16], mut found:impl FnMut(&Packet)) {
         for &x in data {
             if self.have_first {self.have_first=false;self.push(((x as i32+self.first as i32)/2) as i16,&mut found);}
             else {self.first=x;self.have_first=true;}
         }
     }
+    fn lock(&mut self) {
+        self.phase=1; self.index=0; self.used=self.age as usize; self.llr[..80].fill(0);
+        for i in 0..self.used {self.buf[i]=self.ring[(self.at+SYM+16-self.used+i)%(SYM+16)];}
+        self.peak=0.0;self.age=0;
+    }
     pub fn push(&mut self,x:i16,found:&mut impl FnMut(&Packet)) {
         if self.phase==0 {
+            // Running window energy: with the squelch shut the route is
+            // muted and near-silent, so the 320-tap correlation below --
+            // on the DSP interrupt, ahead of the UI -- is skipped entirely.
+            // While a signal is present it runs on every second sample;
+            // the peak can then be one sample late, well inside the
+            // 64-sample cyclic prefix the FFT window tolerates.
+            let old=self.ring[(self.at+16)%(SYM+16)] as f32;
+            self.energy=(self.energy+(x as f32)*(x as f32)-old*old).max(0.0);
             self.ring[self.at]=x; self.ring[self.at+SYM+16]=x; self.at=(self.at+1)%(SYM+16); self.count=self.count.saturating_add(1);
             if self.count<SYM {return;}
-            let start=(self.at+16)%(SYM+16);
-            let mut dot=0f32;let mut energy=0f32;
-            for (i,&v) in P2.iter().enumerate() {
-                let a=self.ring[start+i] as f32;dot+=a*v;energy+=a*a;
+            if self.energy<=10000.0 || self.count%2!=0 {
+                if self.peak>0.0 {self.age+=1;}
+                if self.age>=12 {self.lock();}
+                return;
             }
-            let score=if energy>10000.0 {dot*dot/(energy*P2_ENERGY)}else{0.0};
+            let start=(self.at+16)%(SYM+16);
+            let mut dot=0f32;
+            for (i,&v) in P2.iter().enumerate() {
+                dot+=self.ring[start+i] as f32*v;
+            }
+            let score=dot*dot/(self.energy*P2_ENERGY);
             if score>0.42 && score>self.peak {self.peak=score;self.age=0;}
             else if self.peak>0.0 {self.age+=1;}
-            if self.age>=12 {
-                self.phase=1; self.index=0; self.used=self.age as usize; self.llr[..80].fill(0);
-                for i in 0..self.used {self.buf[i]=self.ring[(self.at+SYM+16-self.used+i)%(SYM+16)];}
-                self.peak=0.0;self.age=0;
-            }
+            if self.age>=12 {self.lock();}
             return;
         }
         self.buf[self.used]=x; self.used+=1;

@@ -186,6 +186,13 @@ impl Radio {
             RadioCmd::SlotParam { slot, param, value } => self.param(slot, param, value),
             RadioCmd::Watch(m) => self.watch_set = m,
             RadioCmd::Awake(m) => self.keep = m,
+            RadioCmd::Jl1Slot(m) => {
+                let changed = self.jl1_slots ^ m;
+                self.jl1_slots = m;
+                if self.path.keyed().is_none() {
+                    (0..SLOTS as u8).filter(|s| changed & 1 << s != 0).for_each(|s| self.retune(s));
+                }
+            }
             RadioCmd::AprsSlot(m) => {
                 // APRS-55: a slot that gains or loses APRS retunes, for the receive set-up (the unkey retunes anyway).
                 let changed = self.aprs_slots ^ m;

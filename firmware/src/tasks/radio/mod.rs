@@ -323,6 +323,9 @@ struct Radio {
     /// The APRS slot (C while APRS mode, KISS or beacons hold it: [`RadioCmd::AprsSlot`]): its chip listens with
     /// the squelch's open delay at 0 (SQL-17, decision 181).
     aprs_slots: u8,
+    /// The JL1 tool's slot while open ([`RadioCmd::Jl1Slot`]): fast squelch open and decoder audio arming,
+    /// as the APRS slot has (SQL-17, APRS-56.5).
+    jl1_slots: u8,
     /// Each chip's noise floor (dBm), a slow average of its RSSI with the squelch closed (the fast pass's
     /// reference).
     floor: [i16; 2],
@@ -991,6 +994,7 @@ pub async fn task() {
         ldo_kept: 0,
         keep: 0,
         aprs_slots: 0,
+        jl1_slots: 0,
         floor: [-125; 2],
         monitor: 0,
         carrier: 0,
