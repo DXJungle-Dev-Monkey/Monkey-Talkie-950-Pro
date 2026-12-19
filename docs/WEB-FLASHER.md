@@ -19,9 +19,18 @@ Every branch push, pull request and manual dispatch builds an unsigned `.ffw` an
 
 An unsuccessful build never creates or updates a public release. The workflow makes an unsigned FFW, as requested; the browser verifies GitHub's published asset digest, the release metadata digest and the FFW manifest's internal hashes before writing. A local file is integrity-checked but is not authenticated as an official release.
 
+## JL1 Edition (stable test)
+
+The JL1 Edition is the hardware-tested JL1 build kept as the stable test reference: JL1 background decoder on slot C, PTT menu (event log, free text, CQ, QRV voice), no busy block on transmit. It is published separately from stable so it never replaces it:
+
+1. The version in `release/monkey-version.json` on the JL1 branch is the JL1 Edition version (1.0.6 for the first JL1 Edition; About shows `MT1.0.6` and "Unofficial"). Bump it in a reviewed commit for the next JL1 Edition build; versions are never overwritten.
+2. Open **Actions → Publish JL1 Edition (stable test) → Run workflow** on branch `codex/jl1-tool-mt1.0.5`, enter the exact version from the JSON file and optional extra changelog lines.
+3. The workflow builds and tests the FFW, creates a draft **prerelease** tagged `monkey-jl1-vMAJOR.MINOR.PATCH` with `MonkeyTalkie950Pro-JL1-v<version>-Ferrite-v<base>.ffw`, `release-metadata.json` (with `"edition": "jl1"`, `"channel": "stable-test"`) and `SHA256SUMS`, verifies the draft assets, then publishes it as a prerelease. A prerelease never becomes `/releases/latest`, so stable is untouched.
+4. Publishing dispatches a Pages refresh. The flasher page and `tools/prepare_pages_release.py` must be on `main` for the edition to appear (the Pages workflow deploys from `main`); until then the JL1 Edition release exists on GitHub but the page still offers stable only.
+
 ## Web flasher behavior
 
-The Pages workflow reads GitHub's `/releases/latest`, accepts only a non-draft, non-prerelease `monkey-vMAJOR.MINOR.PATCH` release, verifies its metadata and FFW against GitHub's SHA-256 digests, and packages both with the site. The browser then downloads the same-origin FFW and checks its digest and internal FFW hashes before flashing. This avoids browser CORS failures on GitHub's release download CDN. It never uses a branch head, prerelease or Actions artifact. Publishing a stable release automatically dispatches a Pages refresh; the page source does not need editing.
+The Pages workflow reads GitHub's `/releases/latest` for the stable edition (only a non-draft, non-prerelease `monkey-vMAJOR.MINOR.PATCH` release) and the release list for the newest published JL1 Edition prerelease (`monkey-jl1-vMAJOR.MINOR.PATCH`), verifies each edition's metadata and FFW against GitHub's SHA-256 digests, and packages both with the site (`docs/releases/` for stable, `docs/releases/jl1/` for the JL1 Edition, catalogue in `docs/releases/latest.json`). The browser then downloads the same-origin FFW and checks its digest and internal FFW hashes before flashing. This avoids browser CORS failures on GitHub's release download CDN. It never uses a branch head or Actions artifact, and no prerelease other than the JL1 Edition tag. The page preselects stable and labels the JL1 Edition "JL1 Edition (stable test)" with a short description. Publishing either edition automatically dispatches a Pages refresh; the page source does not need editing.
 
 The page builds the Ferrite update core from the exact commit in `release/ferrite-console-core-rev.txt`, together with the Ferrite crate sources at the Pages workflow's commit. The workflow uploads the generated WebAssembly files with the site. That core performs the FFW checks and generates the known bootloader frames and SPI write plan. The update writes only the MCU application plus manifest-approved Ferrite SPI regions; the bootloader, calibration sector, update area and user radio settings are outside the write plan.
 

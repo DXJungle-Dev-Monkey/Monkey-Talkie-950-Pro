@@ -1,4 +1,4 @@
-# JL1 Tool — experimental Monkey Talkie 950 Pro branch
+# JL1 Tool — Monkey Talkie 950 Pro JL1 Edition (stable test)
 
 JungleLink (JL1), copyright © 2026 DX Jungle. This port follows DX Jungle's original web protocol and modem (source: DXJungle-Dev-Monkey/dxjungle, feature/junglelink-studio commit d2806bec7d959fe9642a6cc053ff05e4d271e001). It does not define a new wire format. Original JL1 code is GPL-3.0-or-later; existing Ferrite licensing and notices remain in place.
 
@@ -14,7 +14,7 @@ JungleLink (JL1), copyright © 2026 DX Jungle. This port follows DX Jungle's ori
 
 ## Validation
 
-- Firmware base is exact pinned webflasher source 2e95820092d0d66de039ae740559a4f796e32923 (Ferrite 0.9.15 / MT 1.0.5). No release, webflasher, or stable branch is replaced.
+- Firmware base is exact pinned webflasher source 2e95820092d0d66de039ae740559a4f796e32923 (Ferrite 0.9.15). The JL1 Edition stable test build is Monkey Talkie 1.0.6 (About, MENU 0 9 8, shows `MT1.0.6` and "Unofficial"), published as a `monkey-jl1-v1.0.6` prerelease and offered in the web flasher as "JL1 Edition (stable test)" beside stable; it never replaces the stable release. See `docs/WEB-FLASHER.md` for the publish steps.
 - cargo test -p ferrite-core --test jl1 --locked exercises CRC and one-frame bounds, cross-language web modem audio vectors for all three speeds, and radio waveform loopback.
 - Web PCM vectors: encode frame from PD1TWO to * with message ID 0x1234, text "Hallo Jungle!", CHAT/broadcast. jlModulate(frame, 0/1/2), samples rounded to signed little-endian i16 with multiplier 12000. The fixture came from the exact web implementation, not radio code.
 - Bench/OTA checks still needed: boot and flash compatibility on the RT-950 Pro, receiver audio calibration and filter response, packet timing at 12 kHz, DSP processing deadlines and RAM, interoperability in both directions. Use a dummy load/compatible receiver first, then an authorized FM channel. Test cancellation, RX on return, and P2000 reactivation after closing JL1. Unsigned development artifact only, not a production firmware recommendation.
