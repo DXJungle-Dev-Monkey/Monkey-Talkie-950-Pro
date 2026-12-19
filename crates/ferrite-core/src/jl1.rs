@@ -94,13 +94,29 @@ pub fn broadcast(call: &[u8], text: &[u8], id: u16, cq: bool) -> Option<TxPacket
 fn identity(b: &[u8], source: bool) -> bool {
     if b.is_empty() || b.len() > 32 { return false; }
     if b == b"*" { return !source; }
-    let mut parts = b.split(|&x| x == b'@');
-    let c = parts.next().unwrap_or_default();
-    if !( (!source && c.is_empty()) || ((2..=16).contains(&c.len()) && c.iter().all(|&x| IDENTITY_ASCII[x as usize] & 1 != 0))) { return false; }
-    match parts.next() {
-        None => !c.is_empty(),
-        Some(u) => (1..=20).contains(&u.len()) && u.iter().all(|&x| IDENTITY_ASCII[x as usize] & 2 != 0) && parts.next().is_none(),
+    // Scan once, without RangeInclusive/iterator state or any anonymous
+    // constants in the DSP interrupt's path.
+    let mut call_len = 0u8;
+    let mut user_len = 0u8;
+    let mut suffix = false;
+    for &x in b {
+        if x == b'@' {
+            if suffix { return false; }
+            suffix = true;
+        } else {
+            // SAFETY: x is u8; every possible value is in this 256-byte table.
+            let flags = unsafe { *IDENTITY_ASCII.get_unchecked(x as usize) };
+            if suffix {
+                if flags & 2 == 0 { return false; }
+                user_len += 1;
+            } else {
+                if flags & 1 == 0 { return false; }
+                call_len += 1;
+            }
+        }
     }
+    let valid_call = (call_len >= 2 && call_len <= 16) || (!source && call_len == 0 && suffix);
+    valid_call && (!suffix || (user_len >= 1 && user_len <= 20))
 }
 /// Validate CRC, length and identity before showing a frame. Only human-readable
 /// CQ, CHAT and HELLO are exposed; fragments are labelled, never auto-replied to.
