@@ -1513,6 +1513,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Value(_) => "Value",
         Screen::Tones(_) => "Tones",
         Screen::Sstv(_) => "Sstv",
+        Screen::Jl1(_) => "Jl1",
         Screen::Acars(_) => "Acars",
         Screen::Text(_) => "Text",
         Screen::Save(_) => "Save",
