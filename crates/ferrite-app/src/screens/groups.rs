@@ -160,6 +160,7 @@ const G3: Items = items!(
     "Satellites||", txtc!("Passes, pointing and Doppler for FM satellites."),
     "SSTV||", txtc!("Receive and send pictures."),
     "ACARS||", txtc!("Aircraft data messages (on trial)."),
+    "JL1 Tool||", txtc!("DX Jungle FM broadcast text terminal."),
 );
 const G4: Items = items!(
     "Event log||", txtc!("Every decode and alert."),

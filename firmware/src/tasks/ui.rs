@@ -653,6 +653,7 @@ pub async fn task() {
     // SAME and the pager decoder (roadmap 6b).
     let mut decode = super::decode::Decode::new();
     let mut sstv = super::sstv::Sstv::new();
+    let mut jl1 = super::jl1::Tool::new();
     let mut acars = super::acars::Acars::new();
     // MODE-6: the command taken from the App that the Radio task's channel had no room for; it goes first.
     let mut held: Option<RadioCmd> = None;
@@ -1038,6 +1039,7 @@ pub async fn task() {
                 decode.poll(&mut app, store, &live);
             }
             // SSTV (chapter 27a): every turn while its screen is open or a picture goes out
+            if house || jl1.due(&app) { jl1.poll(&mut app, store, &live, now_ms()); }
             if house || sstv.due(&app) {
                 sstv.poll(&mut app, store, &live, now_ms());
             }

@@ -31,6 +31,7 @@ pub mod strtab;
 pub mod stuck;
 pub mod dcs;
 pub mod decoders;
+pub mod jl1;
 pub mod flexdiag;
 pub mod dtmfrx;
 #[cfg(feature = "bench")]

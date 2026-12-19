@@ -25,6 +25,7 @@ pub enum Decoder {
     Flex(MaybeUninit<Flex>),
     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
     Sstv(usstv::Decoder),
+    Jl1(crate::jl1::Rx),
     /// ACARS (ACARS-11), while the ACARS screen is open and the radio tuned for it.
     Acars(crate::acarsrx::Demod),
 }
@@ -33,6 +34,7 @@ pub enum Decoder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Claim {
     None,
+    Jl1,
     Sstv,
     Acars,
 }
@@ -52,6 +54,7 @@ pub enum Found<'a> {
     SstvEnd(bool),
     /// ACARS-11: a frame's bytes after SOH, up to its CRC.
     Acars(&'a [u8]),
+    Jl1(&'a crate::jl1::Packet),
 }
 
 /// The SSTV decoder's lines, to the slot's caller.
@@ -93,6 +96,7 @@ impl Decoder {
     pub fn claim(&self) -> Claim {
         match self {
             Decoder::Sstv(_) => Claim::Sstv,
+            Decoder::Jl1(_) => Claim::Jl1,
             Decoder::Acars(_) => Claim::Acars,
             _ => Claim::None,
         }
@@ -111,6 +115,7 @@ impl Decoder {
         // 11 KB for any change, APRS's on or off too, on top of whatever the DSP task's interrupt preempted.
         match (claim, kind) {
             (Claim::Sstv, _) => set_sstv(self),
+            (Claim::Jl1, _) => set_jl1(self),
             (Claim::Acars, _) => set_acars(self),
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
@@ -156,11 +161,18 @@ impl Decoder {
             Decoder::Afsk(d) => push_afsk(d, block, &mut found),
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
+            Decoder::Jl1(d) => push_jl1(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
             Decoder::Flex(_) => {},
         }
     }
 }
+
+#[inline(never)]
+fn set_jl1(d: &mut Decoder) { *d = Decoder::Jl1(crate::jl1::Rx::new()); }
+
+#[inline(never)]
+fn push_jl1<F: FnMut(Found)>(d: &mut crate::jl1::Rx, block: &[i16], found: &mut F) { d.feed24(block, |p| found(Found::Jl1(p))); }
 
 #[inline(never)]
 fn set_sstv(d: &mut Decoder) {

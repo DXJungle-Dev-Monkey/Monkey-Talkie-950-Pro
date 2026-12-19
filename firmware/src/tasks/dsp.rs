@@ -76,6 +76,10 @@ pub static APRS_RX: Channel<M, Heard, 2> = Channel::new();
 /// A frame to send on the transmission the UI task just keyed, and its "sent" (true) or "not sent" (false).
 pub static AFSK_TX: Signal<M, Burst> = Signal::new();
 pub static AFSK_DONE: Signal<M, bool> = Signal::new();
+pub static JL1_RX: Channel<M, ferrite_core::jl1::Message, 2> = Channel::new();
+pub static JL1_TX: Signal<M, ferrite_core::jl1::Packet> = Signal::new();
+pub static JL1_DONE: Signal<M, bool> = Signal::new();
+pub static JL1_STOP: AtomicBool = AtomicBool::new(false);
 /// TERM-33, TERM-34: the transmit test's generator to play now (Some, from the key-up; another Some takes over
 /// seamlessly) or to stop (None, at the release), and the equaliser its samples go through (TERM-33.16).
 #[cfg(all(feature = "tx", feature = "bench"))]
@@ -392,6 +396,7 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
         Found::Call(_) => {} // DSC: roadmap 6c
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => acars_found(b),
+        Found::Jl1(p) => { if let Some(m) = ferrite_core::jl1::message(p) { let _ = JL1_RX.try_send(m); } },
     });
     }
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
@@ -481,7 +486,7 @@ pub async fn task() {
     // What each side asks for, and what runs (DEC-18).
     let (mut aprs, mut running) = (DecoderKind::Off, DecoderKind::Off);
     // SSTV-1, ACARS-11: the SSTV or ACARS screen has the slot while it's open
-    let (mut sstv, mut acars) = (false, false);
+    let (mut sstv, mut acars, mut jl1) = (false, false, false);
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
     // µ-law, 2 or 3 the bench's raw stream, LINK-13.9). LINK-13.8: the listening stream's gain is its own, ahead of its
     // coder only (the decoders take the samples as they are).
@@ -517,11 +522,12 @@ pub async fn task() {
                 Either::Second(()) => None,
             }
         };
-        match select4(DSP.receive(), half, select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
+        match select4(DSP.receive(), half, select(AFSK_TX.wait(), select(SSTV_TX.wait(), JL1_TX.wait())), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Jl1(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
+                    DspCmd::Jl1(on) => { jl1 = on; if on && slot.claim() == Claim::Jl1 { slot.set(Claim::Jl1, DecoderKind::Off); } },
                     DspCmd::Acars(on) => acars = on,
                     DspCmd::Decoder(k) => aprs = k,
                     DspCmd::Audio(mode) => {
@@ -554,7 +560,7 @@ pub async fn task() {
                 // (`running` says Off meanwhile, so the decoder wanted is made again when SSTV lets go)
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
                 // ACARS-11: likewise ACARS's (SSTV first: the two screens are never open together)
-                let claim = if sstv { Claim::Sstv } else if acars { Claim::Acars } else { Claim::None };
+                let claim = if jl1 { Claim::Jl1 } else if sstv { Claim::Sstv } else if acars { Claim::Acars } else { Claim::None };
                 if claim != slot.claim() {
                     slot.set(claim, DecoderKind::Off);
                     running = DecoderKind::Off;
@@ -701,7 +707,20 @@ pub async fn task() {
                     audio::capture_start();
                 }
             }
-            Either4::Third(Either::Second(send)) => {
+            Either4::Third(Either::Second(Either::Second(packet))) => {
+                if capturing { audio::capture_stop(); }
+                let whole = OwnFrame(play_jl1(packet)).await;
+                if capturing {
+                    clock::for_audio().await;
+                    adc::init();
+                    dec = decim(listen);
+                    if jl1 { slot.set(Claim::Jl1, DecoderKind::Off); }
+                    audio::capture_start();
+                }
+                JL1_DONE.signal(whole);
+                crate::chan::TERM_WAKE.signal(());
+            }
+            Either4::Third(Either::Second(Either::First(send))) => {
                 // SSTV-5: the picture out of DAC1; the capture (SSTV's own, on its screen) back after
                 if capturing {
                     audio::capture_stop();
@@ -948,4 +967,40 @@ async fn play_test(mut g: ferrite_core::txtest::Gen, eq: ferrite_core::txeq::Eq)
         fill(half, None, &mut fir);
     }
     audio::play_stop();
+}
+
+/// 12 kHz JL1 waveform to DAC1, with linear 4x interpolation and a hard
+/// cancellation path. Stop is sampled every 2.7 ms DMA half.
+async fn play_jl1(packet: ferrite_core::jl1::Packet) -> bool {
+    let Some(mut tx)=ferrite_core::jl1::Tx::new(&packet) else {return false;};
+    let mut a=0i32;
+    let mut b=0i32;
+    let mut frac=0u8;
+    let mut more=true;
+    let mut fill=|half:usize| {
+        for d in &audio::DAC_BUF[half*BLOCK_DAC..(half+1)*BLOCK_DAC] {
+            if frac==0 {
+                a=b;
+                if let Some(x)=tx.next_sample(){b=x as i32;}else{b=0;more=false;}
+            }
+            let sample=a+(b-a)*frac as i32/4;
+            d.store(to_dac(sample as i16),Relaxed);
+            frac=(frac+1)%4;
+        }
+        more
+    };
+    fill(0);fill(1);
+    clock::for_audio().await;
+    audio::DAC_HALF.reset();
+    audio::play_start();
+    let mut tail=2;
+    while tail>0 {
+        if JL1_STOP.load(Relaxed){audio::play_stop();return false;}
+        match select(audio::DAC_HALF.wait(), embassy_time::Timer::after_millis(100)).await {
+            Either::First(h)=> {if !fill(h as usize){tail-=1;}},
+            Either::Second(())=>{audio::play_stop();return false;}
+        }
+    }
+    audio::play_stop();
+    true
 }

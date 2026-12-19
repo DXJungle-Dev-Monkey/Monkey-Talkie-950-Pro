@@ -239,7 +239,7 @@ fn is_distress(e: &Event) -> bool {
 fn title(e: &Event, b: &mut Buf<24>, row: bool) {
     b.clear();
     match e.src {
-        Src::Aprs | Src::Ais | Src::Gps => b.push(e.name.as_bytes()),
+        Src::Aprs | Src::Ais | Src::Gps | Src::Jl1 => b.push(e.name.as_bytes()),
         Src::Pocsag | Src::P2000 if !e.name.is_empty() => b.push(e.name.as_bytes()),
         Src::Pocsag | Src::P2000 => {
             let _ = if row { uwrite!(b, "{}", e.id) } else { uwrite!(b, "Capcode {}", e.id) };
@@ -364,7 +364,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
     let mut b = Buf::<40>::new();
     let mut body: &[u8] = b"";
     match e.src {
-        Src::Aprs => {
+        Src::Aprs | Src::Jl1 => {
             add("From", e.name.as_bytes());
             body = e.text.as_bytes();
         }
@@ -482,6 +482,7 @@ impl Event {
             Src::Aprs => b"APRS message",
             Src::Pocsag => b"POCSAG pager",
             Src::P2000 => b"P2000 FLEX pager",
+            Src::Jl1 => b"JungleLink JL1",
             Src::Same => b"Weather alert (SAME)",
             Src::Dsc => b"Marine DSC",
             Src::Ais => b"AIS position",

@@ -45,6 +45,7 @@ pub mod remote;
 pub mod sample;
 pub mod sat;
 pub mod sstv;
+pub mod jl1;
 pub mod acars;
 pub mod screens;
 pub mod slotctl;
@@ -525,6 +526,7 @@ pub struct App {
     pub(crate) sat: sat::SatUi,
     /// SSTV (chapter 27a): the screen's state and a picture coming in or going out.
     pub sstv: sstv::SstvState,
+    pub jl1: jl1::State,
 }
 
 /// Screens remembered for BACK: menu, group, item and one more.
@@ -652,6 +654,7 @@ impl App {
             satd: None,
             sat: sat::SatUi::new(),
             sstv: sstv::SstvState::default(),
+            jl1: jl1::State::default(),
         };
         app.region_steps(); // VFO-18: the region's step on 2 m and 1.25 m (saved slots bring their own)
         for s in 0..SLOTS as u8 {
@@ -1413,6 +1416,11 @@ impl App {
             }
             // KEY-7: from any screen; works locked too (KEY-14.1, KEY-14.2). Each screen says what PTT does there. PTT B keys
             // slot B; PTT A and the side connector's key the active slot (decision 77, as nicFW).
+            // JL1 PTT is a UI action, never voice nor pager/ACARS compose.
+            if self.jl1_screen() || self.jl1.busy {
+                if self.jl1_screen() && !self.locked() { self.screen.ptt(self, true); }
+                return;
+            }
             let s = self.ptt_target(k);
             // APRS-18: in compose any PTT sends; a PTT that would key the APRS slot opens compose from any screen.
             // Neither keys voice.
@@ -1760,6 +1768,9 @@ impl App {
             self.back = [None; BACK_DEPTH];
             return;
         }
+        if self.jl1.open {
+            if self.jl1.busy { self.jl1.stop = true; } else { self.jl1_close(); }
+        }
         self.screen = Screen::Home;
         self.back = [None; BACK_DEPTH];
         self.group_rows = [0; screens::groups::MEMO_BYTES]; // MENU-24: remembered for one visit to the menu
@@ -1935,6 +1946,7 @@ impl App {
 
     /// The watched slots: Watch's, and C while it is the APRS slot (APRS-16, KISS-9).
     pub(crate) fn watch_mask(&self) -> u8 {
+        if self.jl1.open { return 1 << self.jl1.slot; }
         if self.sstv.open {
             return 1 << self.active; // SSTV-1: paused while the screen is open, whoever asks for the watch
         }

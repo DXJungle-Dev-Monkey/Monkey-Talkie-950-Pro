@@ -101,6 +101,7 @@ pub mod status;
 pub(crate) mod table;
 pub mod text;
 pub mod sstv;
+pub mod jl1;
 pub mod tones;
 pub mod transmit;
 pub mod value;
@@ -193,6 +194,7 @@ pub enum Screen {
     Sat(sat::SatScr),
     /// SSTV pictures (chapter 27a).
     Sstv(sstv::Sstv),
+    Jl1(jl1::Jl1),
     /// ACARS messages (chapter 27b, on trial).
     Acars(acars::Acars),
 }
@@ -259,6 +261,7 @@ macro_rules! each {
             Screen::Permit($s) => $e,
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
+            Screen::Jl1($s) => $e,
             Screen::Acars($s) => $e,
         }
     };

@@ -46,11 +46,12 @@ pub enum Src {
     Gps,
     /// FLEX pager message (P2000), distinct from POCSAG in the event log.
     P2000,
+    Jl1,
 }
 
 impl Src {
     /// In the order the log stores them (a record's source byte): new sources go at the end.
-    pub const ALL: [Src; 9] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps, Src::P2000];
+    pub const ALL: [Src; 10] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps, Src::P2000, Src::Jl1];
 
     /// Whether this event is a pager page, regardless of protocol.
     pub const fn is_pager(self) -> bool {
@@ -58,7 +59,7 @@ impl Src {
     }
 
     pub fn name(self) -> &'static str {
-        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "P2000"][self as usize]
+        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "P2000", "JL1"][self as usize]
     }
 }
 

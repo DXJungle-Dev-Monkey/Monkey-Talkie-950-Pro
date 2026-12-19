@@ -701,7 +701,7 @@ impl App {
     /// C has receive priority on its chip (APRS-21.1, decision 181): APRS mode or KISS hold it. Beacons alone
     /// don't: C is then an ordinary watched slot.
     pub fn aprs_prio(&self) -> bool {
-        self.aprs_on() || self.kiss_on() || self.pager_on()
+        !self.jl1.open && (self.aprs_on() || self.kiss_on() || self.pager_on())
     }
 
     /// Pager mode holds C (DEC-20): 0 5 3 on Pager, not in Low Power Mode (PWR-24).
@@ -797,6 +797,7 @@ impl App {
 
     /// What the slot is tuned to: its own frequency, or C's held one on the APRS slot.
     pub fn tuned_freq(&self, s: u8) -> Freq10 {
+        if self.jl1.open && s == self.jl1.slot { return self.jl1.freq; }
         if self.aprs_slot(s) { self.c_freq() } else { self.slot(s).freq() }
     }
 
@@ -804,6 +805,9 @@ impl App {
     /// carrier (APRS-10) and the beacon power (APRS-20); the squelch is C's own.
     pub fn tuned_cfg(&self, s: u8) -> SlotCfg {
         let own = *self.slot(s).cfg();
+        if self.jl1.open && s == self.jl1.slot {
+            return SlotCfg { mode: 0, narrow: false, power: own.power, squelch: own.squelch, busy: 1, ..SlotCfg::default() };
+        }
         if !self.aprs_slot(s) {
             return own;
         }

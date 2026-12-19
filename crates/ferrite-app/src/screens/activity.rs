@@ -328,6 +328,7 @@ impl App {
 
     /// [`App::auto_tx_paused`]'s mode, named for a toast (TX-51.3: "KISS not sent: HF mode").
     pub fn auto_tx_pause(&self) -> Option<&'static str> {
+        if self.jl1.open { return Some("JL1 Tool"); }
         let name = |m| match m {
             Mode::Hf => Some("HF mode"),
             Mode::Scope => Some("band scope"),
@@ -348,6 +349,7 @@ impl App {
     /// and the crossband repeater (XB-14, held through local PTT) keep running; the others stop before the
     /// key-up (BCR-16, SCOPE-12). Screens never start or stop a mode themselves: [`App::reconcile_mode`] does.
     pub(crate) fn wanted_mode(&self) -> Mode {
+        if self.jl1.open { return Mode::Off; }
         let keyed = self.radio.keyed.is_some() || self.radio.data_keyed; // TX-24.1: a data key-up too
         if let Some(m) = self.screen_mode() {
             return if keyed && !matches!(m, Mode::Hf | Mode::Xb | Mode::Sat) { Mode::Off } else { m };

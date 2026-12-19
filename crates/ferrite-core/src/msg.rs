@@ -373,6 +373,7 @@ pub enum DspCmd {
     Squelch(bool),
     /// SSTV-1: the SSTV screen is open: the decoder slot is SSTV's, the capture runs (the other decoders wait).
     Sstv(bool),
+    Jl1(bool),
     /// SSTV-2.5: start a mode by hand (its VIS code), or stop the picture being received (0).
     SstvForce(u8),
     /// ACARS-11: the ACARS screen is open and the Radio task tuned for it: the decoder slot is the ACARS

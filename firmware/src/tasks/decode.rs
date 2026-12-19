@@ -40,7 +40,7 @@ impl Decode {
             self.dtmf = Some(dtmf);
         }
         // DEC-23: the pager is the Radio task's now, on slot C's chip modem, at 0 4 2 5's speed
-        let pager = if app.pager_wanted(live) { app.pager_baud() } else { 0 };
+        let pager = if !app.jl1.open && app.pager_wanted(live) { app.pager_baud() } else { 0 };
         if self.pager != Some(pager) && RADIO.try_send(RadioCmd::Pager(pager)).is_ok() {
             self.pager = Some(pager);
         }
