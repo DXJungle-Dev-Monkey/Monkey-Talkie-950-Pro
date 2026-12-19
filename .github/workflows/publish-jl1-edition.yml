@@ -1,0 +1,130 @@
+name: Publish JL1 Edition (stable test)
+
+# Publishes the JL1 Edition stable test build as a GitHub prerelease tagged
+# monkey-jl1-v<version>. A prerelease never becomes /releases/latest, so the
+# stable Monkey Talkie release is untouched; the Pages workflow packages both
+# editions for the web flasher. Run this from the JL1 branch after the version
+# in release/monkey-version.json is reviewed. Versions are never overwritten:
+# bump release/monkey-version.json for the next JL1 Edition build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      monkey_version:
+        description: "Must match release/monkey-version.json (SemVer, for example 1.0.6)"
+        required: true
+        type: string
+      release_notes:
+        description: "Extra changelog lines for this JL1 Edition build (optional)"
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: monkey-talkie-jl1-edition
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Validate, build, test and publish the JL1 Edition stable test build
+    if: github.ref == 'refs/heads/codex/jl1-tool-mt1.0.5'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Validate explicit version and unused JL1 tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONKEY_VERSION: ${{ inputs.monkey_version }}
+        run: |
+          python3 tools/monkey_release.py validate --requested "$MONKEY_VERSION"
+          tag="monkey-jl1-v$MONKEY_VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release/tag $tag already exists; versions are never overwritten." >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Git tag $tag already exists; versions are never overwritten." >&2
+            exit 1
+          fi
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi python3-venv python3-pip
+      - name: Install Python build requirements
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r tools/requirements.txt
+      - name: Read centrally managed versions
+        id: versions
+        run: python3 tools/monkey_release.py show --gha >> "$GITHUB_OUTPUT"
+      - name: Build and verify the JL1 Edition FFW
+        env:
+          MONKEY_TALKIE_VERSION: ${{ inputs.monkey_version }}
+        run: |
+          tools/mkbtf.sh tx
+          python3 tools/stackcheck.py
+          python3 tools/ffw.py check target/ferrite-tx.ffw --dev-unsigned
+          mkdir -p target/out
+          name="MonkeyTalkie950Pro-JL1-v${{ inputs.monkey_version }}-Ferrite-v${{ steps.versions.outputs.ferrite_version }}.ffw"
+          cp target/ferrite-tx.ffw "target/out/$name"
+          python3 tools/monkey_release.py metadata \
+            --requested "${{ inputs.monkey_version }}" --edition jl1 \
+            --firmware "target/out/$name" --commit "$GITHUB_SHA" \
+            --output target/out/release-metadata.json
+          (cd target/out && sha256sum *.ffw > SHA256SUMS)
+          cat target/out/SHA256SUMS
+      - name: Test FFW validation, edition selection and the firmware
+        run: |
+          python3 -m unittest tools/test_ffw.py
+          python3 -m unittest tools/test_prepare_pages_release.py
+          node --test docs/test/flasher-utils.test.mjs
+          cargo test -p ferrite-core --test jl1 --locked
+          cargo test --locked --no-fail-fast
+      - name: Create a draft prerelease after build and tests passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONKEY_VERSION: ${{ inputs.monkey_version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          ferrite="$(python3 tools/monkey_release.py show --gha | sed -n 's/^ferrite_version=//p')"
+          cat > target/out/release-notes.md <<EOF
+          Monkey Talkie JL1 Edition v$MONKEY_VERSION (stable test), based on Ferrite v$ferrite. Unofficial Ferrite-based build.
+
+          What is in it:
+          - JL1 background decoder on slot C / VFO 3 (MENU 0 4 7): 434.750 FM by default, speaker muted, raw audio to the decoder while the radio stays in normal 3-VFO use.
+          - Received JL1 messages land in the event log with an unseen badge and toast.
+          - PTT menu in the JL1 tool: 1 Event log, 2 Free text, 3 CQ, 4 QRV voice. No busy block when transmitting.
+          - APRS/Pager and the JL1 decoder share slot C one at a time; switching names what turned off and restores it afterwards.
+
+          This is the stable test build: hardware-tested, kept as the reference JL1 build. It is published as a prerelease so it never replaces the stable Monkey Talkie release; the web flasher offers it as "JL1 Edition (stable test)".
+
+          The FFW is unsigned. The web flasher verifies its metadata, SHA-256, radio model, firmware layout and protected memory ranges before writing. About (MENU 0 9 8) shows MT$MONKEY_VERSION and "Unofficial".
+          EOF
+          if [ -n "$RELEASE_NOTES" ]; then
+            printf '\n%s\n' "$RELEASE_NOTES" >> target/out/release-notes.md
+          fi
+          tag="monkey-jl1-v$MONKEY_VERSION"
+          gh release create "$tag" target/out/*.ffw target/out/release-metadata.json target/out/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+            --title "Monkey Talkie JL1 Edition v$MONKEY_VERSION (stable test)" \
+            --notes-file target/out/release-notes.md --target "$GITHUB_SHA"
+      - name: Verify draft assets, then publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONKEY_VERSION: ${{ inputs.monkey_version }}
+        run: |
+          tag="monkey-jl1-v$MONKEY_VERSION"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets \
+            --jq 'if .isDraft and .isPrerelease and ([.assets[].name] | any(endswith(".ffw"))) and ([.assets[].name] | any(. == "release-metadata.json")) and ([.assets[].name] | any(. == "SHA256SUMS")) then "ok" else error("release assets missing or release is not a draft prerelease") end' >/dev/null
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+      - name: Refresh the web flasher with both editions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

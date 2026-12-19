@@ -60,7 +60,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/docs/vendor/ferrite-core"
           cp src/core-wasm/core.js src/core-wasm/core_bg.wasm "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/"
           cp LICENSE.md "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/Ferrite-Console-LICENSE.md"
-          printf '%s\\n' "$revision" > "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/SOURCE-COMMIT.txt"
+          printf '%s\n' "$revision" > "$GITHUB_WORKSPACE/docs/vendor/ferrite-core/SOURCE-COMMIT.txt"
       - name: Read the reviewed web flasher build pin
         id: pinned
         run: |
@@ -78,7 +78,9 @@ jobs:
           path: ${{ runner.temp }}/monkey-webflash-testbuild
           run-id: ${{ steps.pinned.outputs.run_id }}
           github-token: ${{ github.token }}
-      - name: Package only the pinned tested firmware
+      - name: Package the pinned tested firmware and the JL1 Edition prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 tools/prepare_pages_release.py "$RUNNER_TEMP/monkey-webflash-testbuild"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
