@@ -257,6 +257,8 @@ const BUDGET: &[(&str, u64)] = &[
     ("B25 SSTV", 130000),
     // the list drawn whole on opening (72,000 px measured Nov 24, 2026); the rows only when a message comes
     ("B26 ACARS", 90000),
+    // JL1 retunes four times in the short run: 272,408 px measured, plus 25% headroom.
+    ("JL1 JL1 Tool", 341000),
     ("B15 Frequency counter", 142000),
     ("B17 Alert", 2541000),
     ("B18 Crossband repeater", 135000),
