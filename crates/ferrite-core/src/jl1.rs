@@ -19,14 +19,17 @@ const SCALE: f32 = 0.70710678;
 const QAM: f32 = 0.31622777;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Packet {
+pub struct Packet<const CAP: usize = MAX_PACKET> {
     pub len: u16,
-    pub bytes: [u8; MAX_PACKET],
+    pub bytes: [u8; CAP],
 }
-impl Packet {
-    pub const fn empty() -> Self { Self { len: 0, bytes: [0; MAX_PACKET] } }
-    pub fn data(&self) -> &[u8] { &self.bytes[..(self.len as usize).min(MAX_PACKET)] }
+impl<const CAP: usize> Packet<CAP> {
+    pub const fn empty() -> Self { Self { len: 0, bytes: [0; CAP] } }
+    pub fn data(&self) -> &[u8] { &self.bytes[..(self.len as usize).min(CAP)] }
 }
+/// Short broadcast TX must not carry a 512-byte RX buffer through the UI,
+/// signal, and interrupt future.
+pub type TxPacket = Packet<MAX_TX>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Message {
     pub name: [u8; 20],
@@ -54,14 +57,28 @@ fn crc16(b: &[u8]) -> u16 {
     }
     c
 }
+// Named static: interrupt-path data stays in Ferrite's zero-wait flash.
+// Do not let LLVM generate anonymous character-class tables in .slow_rodata.
+static IDENTITY_ASCII: [u8; 256] = {
+    let mut t = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let alnum = (i >= b'A' as usize && i <= b'Z' as usize)
+            || (i >= b'0' as usize && i <= b'9' as usize);
+        t[i] = (if alnum || i == b'/' as usize { 1 } else { 0 })
+            | (if alnum || i == b'_' as usize || i == b'.' as usize || i == b'-' as usize { 2 } else { 0 });
+        i += 1;
+    }
+    t
+};
 fn call_ok(call: &[u8]) -> bool {
-    (2..=10).contains(&call.len()) && call.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'/')
+    (2..=10).contains(&call.len()) && call.iter().all(|&c| IDENTITY_ASCII[c as usize] & 1 != 0)
 }
 /// CQ announcement or a single CHAT fragment to '*'. No acknowledgement or retry.
-pub fn broadcast(call: &[u8], text: &[u8], id: u16, cq: bool) -> Option<Packet> {
+pub fn broadcast(call: &[u8], text: &[u8], id: u16, cq: bool) -> Option<TxPacket> {
     if !call_ok(call) || text.is_empty() || text.len() > MAX_TEXT ||
         !text.iter().all(|&b| (32..127).contains(&b)) { return None; }
-    let mut p = Packet::empty();
+    let mut p = TxPacket::empty();
     let b = &mut p.bytes;
     b[..11].copy_from_slice(&[0x4a, 0x4c, if cq { 0x15 } else { 0x14 }, 2, 0, 0,
         if cq { 0 } else { (id >> 8) as u8 }, if cq { 0 } else { id as u8 }, 0, 1, call.len() as u8]);
@@ -79,16 +96,16 @@ fn identity(b: &[u8], source: bool) -> bool {
     if b == b"*" { return !source; }
     let mut parts = b.split(|&x| x == b'@');
     let c = parts.next().unwrap_or_default();
-    if !( (!source && c.is_empty()) || ((2..=16).contains(&c.len()) && c.iter().all(|x| x.is_ascii_uppercase() || x.is_ascii_digit() || *x == b'/'))) { return false; }
+    if !( (!source && c.is_empty()) || ((2..=16).contains(&c.len()) && c.iter().all(|&x| IDENTITY_ASCII[x as usize] & 1 != 0))) { return false; }
     match parts.next() {
         None => !c.is_empty(),
-        Some(u) => (1..=20).contains(&u.len()) && u.iter().all(|x| x.is_ascii_uppercase() || x.is_ascii_digit() || b"_.-".contains(x)) && parts.next().is_none(),
+        Some(u) => (1..=20).contains(&u.len()) && u.iter().all(|&x| IDENTITY_ASCII[x as usize] & 2 != 0) && parts.next().is_none(),
     }
 }
 /// Validate CRC, length and identity before showing a frame. Only human-readable
 /// CQ, CHAT and HELLO are exposed; fragments are labelled, never auto-replied to.
 /// Limit display to 64 bytes; non-ASCII is substituted for the radio's font.
-pub fn message(p: &Packet) -> Option<Message> {
+pub fn message<const CAP: usize>(p: &Packet<CAP>) -> Option<Message> {
     let b = p.data();
     if b.len() < 21 || b[..2] != [0x4a,0x4c] || b[2] >> 4 != 1 { return None; }
     let n = b.len()-4;
@@ -186,9 +203,9 @@ pub struct Tx {
     buf:[i16;SYM], pos:usize, total:usize, sym:usize, n:usize,
 }
 impl Tx {
-    pub fn new(p:&Packet)->Option<Self> {
+    pub fn new<const CAP: usize>(p:&Packet<CAP>)->Option<Self> {
         let n=p.len as usize;
-        if n==0 || n>MAX_TX {return None;}
+        if n==0 || n>MAX_TX || n>CAP {return None;}
         let mut h=[0;105]; encode(&header(n,1),&mut h);
         let mut code=[0;MAX_TX*16+152]; encode(p.data(),&mut code);
         let rows=symbols(n,1)*2;
@@ -267,15 +284,22 @@ fn viterbi(llr:&[i8],bytes:&mut [u8]) {
 pub struct Rx {
     ring:[i16;2*(SYM+16)], at:usize, count:usize, peak:f32, age:u8,
     buf:[i16;SYM], used:usize, phase:u8, index:usize, speed:u8, len:usize,
-    llr:[i8;MAX_CODE], first:Option<i16>,
+    llr:[i8;MAX_CODE], first:i16, have_first:bool,
 }
 impl Rx {
-    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;MAX_CODE],first:None}}
-    pub fn reset(&mut self) {self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.used=0;self.index=0;self.first=None;}
+    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;MAX_CODE],first:0,have_first:false}}
+    /// Initialize directly in the shared decoder slot. Every field is an integer,
+    /// float, bool or array thereof; zero is valid for each (including padding).
+    /// Avoid a 10 KB temporary on the DSP interrupt's stack.
+    pub fn init_in(dst: &mut core::mem::MaybeUninit<Self>) {
+        // SAFETY: all fields have a valid all-zero representation.
+        unsafe { core::ptr::write_bytes(dst.as_mut_ptr(), 0, 1); }
+    }
+    pub fn reset(&mut self) {self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.used=0;self.index=0;self.have_first=false;}
     pub fn feed24(&mut self, data:&[i16], mut found:impl FnMut(&Packet)) {
         for &x in data {
-            if let Some(y)=self.first.take() {self.push(((x as i32+y as i32)/2) as i16,&mut found);}
-            else {self.first=Some(x);}
+            if self.have_first {self.have_first=false;self.push(((x as i32+self.first as i32)/2) as i16,&mut found);}
+            else {self.first=x;self.have_first=true;}
         }
     }
     pub fn push(&mut self,x:i16,found:&mut impl FnMut(&Packet)) {

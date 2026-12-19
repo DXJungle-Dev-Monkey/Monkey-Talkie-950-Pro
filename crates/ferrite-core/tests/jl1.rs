@@ -37,3 +37,13 @@ fn radio_audio_loopback() {
     while let Some(x)=tx.next_sample(){rx.feed24(&[x,x],|p|{assert_packet(p);heard+=1;});}
     assert_eq!(heard,1);
 }
+
+#[test]
+fn short_broadcast_memory_budget_and_maximum_text() {
+    use ferrite_core::jl1::{TxPacket, MAX_TX};
+    assert!(core::mem::size_of::<TxPacket>() <= 96);
+    let p = broadcast(b"ABCDEFGHIJ", &[b'A'; MAX_TEXT], 3, false).unwrap();
+    assert_eq!(p.data().len(), MAX_TX);
+    assert_eq!(message(&p).unwrap().text(), &[b'A'; MAX_TEXT]);
+    assert!(Tx::new(&p).is_some());
+}

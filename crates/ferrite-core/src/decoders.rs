@@ -25,7 +25,7 @@ pub enum Decoder {
     Flex(MaybeUninit<Flex>),
     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
     Sstv(usstv::Decoder),
-    Jl1(crate::jl1::Rx),
+    Jl1(MaybeUninit<crate::jl1::Rx>),
     /// ACARS (ACARS-11), while the ACARS screen is open and the radio tuned for it.
     Acars(crate::acarsrx::Demod),
 }
@@ -161,7 +161,7 @@ impl Decoder {
             Decoder::Afsk(d) => push_afsk(d, block, &mut found),
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
-            Decoder::Jl1(d) => push_jl1(d, block, &mut found),
+            Decoder::Jl1(d) => push_jl1(unsafe { d.assume_init_mut() }, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
             Decoder::Flex(_) => {},
         }
@@ -169,7 +169,12 @@ impl Decoder {
 }
 
 #[inline(never)]
-fn set_jl1(d: &mut Decoder) { *d = Decoder::Jl1(crate::jl1::Rx::new()); }
+fn set_jl1(d: &mut Decoder) {
+    *d = Decoder::Jl1(MaybeUninit::uninit());
+    if let Decoder::Jl1(storage) = d {
+        crate::jl1::Rx::init_in(storage);
+    }
+}
 
 #[inline(never)]
 fn push_jl1<F: FnMut(Found)>(d: &mut crate::jl1::Rx, block: &[i16], found: &mut F) { d.feed24(block, |p| found(Found::Jl1(p))); }

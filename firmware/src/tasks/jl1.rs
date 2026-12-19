@@ -7,7 +7,7 @@ use core::sync::atomic::Ordering::Relaxed;
 use super::dsp::{JL1_RX,JL1_TX,JL1_DONE,JL1_STOP};
 
 #[derive(Clone,Copy)]
-enum Tx {Idle, Keying(u32,u8,ferrite_core::jl1::Packet), Playing(u32,u8)}
+enum Tx {Idle, Keying(u32,u8,ferrite_core::jl1::TxPacket), Playing(u32,u8)}
 pub struct Tool { tx:Tx, on:bool, freq:u32 }
 impl Tool {
     pub const fn new()->Self {Self{tx:Tx::Idle,on:false,freq:0}}

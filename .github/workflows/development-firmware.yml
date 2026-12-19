@@ -47,6 +47,7 @@ jobs:
           MONKEY_TALKIE_VERSION: ${{ steps.versions.outputs.monkey_version }}
         run: |
           tools/mkbtf.sh tx
+          python3 tools/stackcheck.py
           python3 tools/ffw.py check target/ferrite-tx.ffw --dev-unsigned
           mkdir -p target/out
           name="MonkeyTalkie950Pro-dev-${GITHUB_SHA:0:7}-Ferrite-v${{ steps.versions.outputs.ferrite_version }}"
@@ -58,6 +59,7 @@ jobs:
             --output target/out/development-metadata.json
           (cd target/out && sha256sum *.ffw *.btf > SHA256SUMS)
       - uses: actions/upload-artifact@v5
+        if: steps.software_tests.outcome == 'success'
         with:
           name: monkey-talkie-dev-${{ github.sha }}
           path: target/out/
@@ -66,5 +68,5 @@ jobs:
       - name: Keep the workflow red if software tests failed
         if: steps.software_tests.outcome == 'failure'
         run: |
-          echo "The unsigned test firmware artifact was uploaded, but software tests failed." >&2
+          echo "Software tests failed; no unsigned firmware artifact was published." >&2
           exit 1

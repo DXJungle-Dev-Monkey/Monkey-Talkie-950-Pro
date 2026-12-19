@@ -77,7 +77,7 @@ pub static APRS_RX: Channel<M, Heard, 2> = Channel::new();
 pub static AFSK_TX: Signal<M, Burst> = Signal::new();
 pub static AFSK_DONE: Signal<M, bool> = Signal::new();
 pub static JL1_RX: Channel<M, ferrite_core::jl1::Message, 2> = Channel::new();
-pub static JL1_TX: Signal<M, ferrite_core::jl1::Packet> = Signal::new();
+pub static JL1_TX: Signal<M, ferrite_core::jl1::TxPacket> = Signal::new();
 pub static JL1_DONE: Signal<M, bool> = Signal::new();
 pub static JL1_STOP: AtomicBool = AtomicBool::new(false);
 /// TERM-33, TERM-34: the transmit test's generator to play now (Some, from the key-up; another Some takes over
@@ -971,7 +971,7 @@ async fn play_test(mut g: ferrite_core::txtest::Gen, eq: ferrite_core::txeq::Eq)
 
 /// 12 kHz JL1 waveform to DAC1, with linear 4x interpolation and a hard
 /// cancellation path. Stop is sampled every 2.7 ms DMA half.
-async fn play_jl1(packet: ferrite_core::jl1::Packet) -> bool {
+async fn play_jl1(packet: ferrite_core::jl1::TxPacket) -> bool {
     let Some(mut tx)=ferrite_core::jl1::Tx::new(&packet) else {return false;};
     let mut a=0i32;
     let mut b=0i32;

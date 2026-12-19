@@ -1,17 +1,17 @@
 //! JungleLink JL1 terminal state. Copyright (c) 2026 DX Jungle.
 //! SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{App, Screen};
-use ferrite_core::{jl1::{self,Message,Packet}, msg::RadioCmd};
+use ferrite_core::{jl1::{self,Message,TxPacket}, msg::RadioCmd};
 
 pub const DEFAULT_FREQ:u32=43_475_000; // 10 Hz units
-pub const HISTORY:usize=4;
+pub const HISTORY:usize=3;
 pub struct State {
     pub open:bool,
     pub slot:u8,
     pub freq:u32,
     pub draft:[u8;jl1::MAX_TEXT],
     pub len:u8,
-    pub pending:Option<Packet>,
+    pub pending:Option<TxPacket>,
     pub busy:bool,
     pub stop:bool,
     pub history:[Option<Message>;HISTORY],
