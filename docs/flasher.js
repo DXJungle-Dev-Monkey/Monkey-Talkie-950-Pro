@@ -1,5 +1,5 @@
 import init, * as core from "./vendor/ferrite-core/core.js";
-import { METADATA_FORMAT, isStableMonkeyRelease, sha256Hex, validateReleaseMetadata } from "./flasher-utils.mjs";
+import { EDITIONS, editionOf, sha256Hex, validateReleaseMetadata } from "./flasher-utils.mjs";
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ui = {
   releaseState: $("release-state"), releaseSelect: $("release-select"), monkey: $("monkey-version"), ferrite: $("ferrite-version"),
-  date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"),
+  date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"), editionNote: $("edition-note"),
   connect: $("connect-radio"), disconnect: $("disconnect-radio"), connection: $("connection-state"), radioInfo: $("radio-info"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
   flash: $("flash-button"), flashStatus: $("flash-status"), bar: $("progress-bar"), barFill: $("progress-bar").firstElementChild,
   progressText: $("progress-text"), refresh: $("refresh-releases"),
@@ -55,46 +55,66 @@ async function jsonResponse(url) {
 }
 
 function usableRelease(r) {
-  return isStableMonkeyRelease(r) && Array.isArray(r.assets) && r.assets.some((a) => a.name === "release-metadata.json");
+  return !!editionOf(r) && Array.isArray(r.assets) && r.assets.some((a) => a.name === "release-metadata.json");
 }
+
+const EDITION_NOTES = {
+  stable: "Vastgepinde, op de radio geteste stable build.",
+  jl1: "JL1 Edition stable test build: JL1 background decoder on slot C (434.750 FM, speaker muted, raw audio), PTT menu with event log, free text, CQ and QRV voice. Unofficial Ferrite-based build, tested on hardware; the decoder keeps slot C busy while it is on.",
+};
 
 async function loadReleases() {
   pill(ui.releaseState, "Checking GitHub…");
   ui.releaseSelect.disabled = true;
   try {
+    // GitHub release downloads lack reliable CORS headers. Pages packages the
+    // pinned tested stable build (and the JL1 Edition stable test prerelease,
+    // when published) at build time and serves them from this origin.
     const catalog = await jsonResponse("./releases/latest.json");
-    const stableEntries = Array.isArray(catalog?.releases) ? catalog.releases : [catalog];
-    const stableRows = [];
-    for (const entry of stableEntries) {
+    const entries = Array.isArray(catalog?.editions) && catalog.editions.length ? catalog.editions
+      : Array.isArray(catalog?.releases) ? catalog.releases : [catalog];
+    const rows = [];
+    for (const entry of entries) {
       const release = entry?.release || entry;
       const metadataUrl = entry?.metadata_url || catalog?.metadata_url;
       const metadataSha256 = entry?.metadata_sha256 || catalog?.metadata_sha256;
       const firmwareAsset = entry?.firmware || catalog?.firmware;
       if (!usableRelease(release) || !metadataUrl || !metadataSha256 || !firmwareAsset?.url || !firmwareAsset?.digest) {
-        throw new Error("The packaged stable release catalogue is invalid.");
+        throw new Error("The packaged release catalogue is invalid.");
       }
       const metadataResponse = await fetch(metadataUrl, { cache: "no-store" });
       if (!metadataResponse.ok) throw new Error(`Release metadata download failed (${metadataResponse.status}).`);
       const metadataBytes = new Uint8Array(await metadataResponse.arrayBuffer());
       const metadataSha = await sha256Hex(metadataBytes);
       if (metadataSha !== metadataSha256.replace(/^sha256:/i, "").toLowerCase()) {
-        throw new Error("The packaged stable release metadata failed its SHA-256 integrity check.");
+        throw new Error("The packaged release metadata failed its SHA-256 integrity check.");
       }
       const meta = JSON.parse(new TextDecoder().decode(metadataBytes));
       validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
-      stableRows.push({ ...release, kind: "stable", metadata: meta, firmware: firmwareAsset });
+      rows.push({ ...release, edition: editionOf(release), metadata: meta, firmware: firmwareAsset });
     }
-    if (!stableRows.length) throw new Error("No verified stable Monkey Talkie release is available.");
-
-    if (stableRows.length !== 1) throw new Error("The web flasher must contain exactly one pinned build.");
-    releaseRows = stableRows.map((r) => ({ ...r, key: `stable:${r.tag_name}` }));
+    if (!rows.length) throw new Error("No verified Monkey Talkie release is available.");
+    // Exactly one pinned stable build; at most one JL1 Edition beside it.
+    for (const edition of Object.keys(EDITIONS)) {
+      if (rows.filter((r) => r.edition === edition).length > 1) {
+        throw new Error(`The web flasher catalogue contains more than one ${edition} build.`);
+      }
+    }
+    if (!rows.some((r) => r.edition === "stable")) throw new Error("The pinned stable build is missing from the catalogue.");
+    // Stable first and preselected; the JL1 Edition keeps catalogue order after it.
+    rows.sort((a, b) => (a.edition === "stable" ? 0 : 1) - (b.edition === "stable" ? 0 : 1));
+    releaseRows = rows.map((r) => ({ ...r, key: `${r.edition}:${r.tag_name}` }));
     ui.releaseSelect.replaceChildren();
     releaseRows.forEach((r) => {
       const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "—";
-      ui.releaseSelect.add(new Option(`${r.name || r.tag_name} · ${date}`, r.key));
+      const label = r.edition === "jl1"
+        ? `${EDITIONS.jl1.label} · Monkey Talkie v${r.metadata.monkey_talkie_version} · ${date}`
+        : `${r.name || r.tag_name} · ${date}`;
+      ui.releaseSelect.add(new Option(label, r.key));
     });
-    ui.releaseSelect.disabled = true;
-    pill(ui.releaseState, "Tested build ready", "ok");
+    ui.releaseSelect.value = releaseRows[0].key;
+    ui.releaseSelect.disabled = releaseRows.length < 2;
+    pill(ui.releaseState, releaseRows.length > 1 ? "Tested builds ready" : "Tested build ready", "ok");
     await chooseRelease(releaseRows[0].key);
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
@@ -104,7 +124,7 @@ async function loadReleases() {
 }
 
 async function getVerifiedMetadata(release) {
-  if (!usableRelease(release)) throw new Error("This is not a published stable Monkey Talkie release.");
+  if (!usableRelease(release)) throw new Error("This is not a published Monkey Talkie release.");
   const { metadata: meta, firmware: firmwareAsset } = release;
   validateReleaseMetadata(release, meta, { name: firmwareAsset?.name, digest: firmwareAsset?.digest });
   return { meta, firmwareAsset };
@@ -124,7 +144,10 @@ async function chooseRelease(key) {
     ui.date.textContent = selectedRelease.published_at ? new Date(selectedRelease.published_at).toLocaleString() : "—";
     ui.sha.textContent = meta.firmware.sha256;
     ui.notes.textContent = selectedRelease.body || "No release notes were provided.";
-    setStatus(ui.firmwareMessage, "De vastgepinde testbuild is geverifieerd. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
+    ui.editionNote.textContent = EDITION_NOTES[selectedRelease.edition] || "";
+    setStatus(ui.firmwareMessage, selectedRelease.edition === "jl1"
+      ? "JL1 Edition metadata verified. De FFW wordt opnieuw gecontroleerd vóór het schrijven."
+      : "De vastgepinde testbuild is geverifieerd. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
     selectedFirmware = { source: "release", meta, asset: firmwareAsset, release: selectedRelease };
   } catch (e) {
     ui.monkey.textContent = ui.ferrite.textContent = ui.date.textContent = ui.sha.textContent = "—";
@@ -554,7 +577,7 @@ async function flashSelectedLocked() {
   } finally {
     if (fw?.ffw && chosen.source === "release") fw.ffw.free();
     flashBusy = false;
-    ui.releaseSelect.disabled = true;
+    ui.releaseSelect.disabled = releaseRows.length < 2;
     ui.connect.disabled = !!radio;
     ui.disconnect.disabled = !radio;
     updateFlashButton();

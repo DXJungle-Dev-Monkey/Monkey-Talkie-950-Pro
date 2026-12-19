@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isStableMonkeyRelease, validateReleaseMetadata } from "../flasher-utils.mjs";
+import { editionOf, isJl1EditionRelease, isStableMonkeyRelease, validateReleaseMetadata } from "../flasher-utils.mjs";
 
 const release = { draft: false, prerelease: false, tag_name: "monkey-v1.2.3" };
 const meta = { format: "dxjungle-monkey-talkie-release-1", monkey_talkie_version: "1.2.3", ferrite_base_version: "0.9.10", firmware: { file: "MonkeyTalkie950Pro-v1.2.3-Ferrite-v0.9.10.ffw", sha256: "a".repeat(64), signed: false } };
@@ -19,4 +19,26 @@ test("release metadata must agree with the tag, asset and GitHub digest", () => 
   assert.throws(() => validateReleaseMetadata(release, { ...meta, monkey_talkie_version: "1.2.4" }, asset));
   assert.throws(() => validateReleaseMetadata(release, meta, { ...asset, digest: `sha256:${"b".repeat(64)}` }));
   assert.throws(() => validateReleaseMetadata({ ...release, prerelease: true }, meta, asset));
+});
+
+const jl1Release = { draft: false, prerelease: true, tag_name: "monkey-jl1-v1.0.6" };
+const jl1Meta = { format: "dxjungle-monkey-talkie-release-1", edition: "jl1", channel: "stable-test", monkey_talkie_version: "1.0.6", ferrite_base_version: "0.9.15", firmware: { file: "MonkeyTalkie950Pro-JL1-v1.0.6-Ferrite-v0.9.15.ffw", sha256: "c".repeat(64), signed: false } };
+const jl1Asset = { name: jl1Meta.firmware.file, digest: `sha256:${jl1Meta.firmware.sha256}` };
+
+test("JL1 Edition is a published prerelease with its own tag, never stable", () => {
+  assert.equal(isJl1EditionRelease(jl1Release), true);
+  assert.equal(isStableMonkeyRelease(jl1Release), false);
+  assert.equal(isJl1EditionRelease({ ...jl1Release, prerelease: false }), false);
+  assert.equal(isJl1EditionRelease({ ...jl1Release, draft: true }), false);
+  assert.equal(editionOf(release), "stable");
+  assert.equal(editionOf(jl1Release), "jl1");
+  assert.equal(editionOf({ draft: false, prerelease: true, tag_name: "monkey-v9.9.9" }), null);
+});
+
+test("JL1 metadata must name the jl1 edition and stable-test channel", () => {
+  assert.equal(validateReleaseMetadata(jl1Release, jl1Meta, jl1Asset), true);
+  assert.throws(() => validateReleaseMetadata(jl1Release, { ...jl1Meta, edition: "stable" }, jl1Asset));
+  assert.throws(() => validateReleaseMetadata(jl1Release, { ...jl1Meta, channel: "stable" }, jl1Asset));
+  assert.throws(() => validateReleaseMetadata(jl1Release, meta, jl1Asset));
+  assert.throws(() => validateReleaseMetadata(release, jl1Meta, asset));
 });
