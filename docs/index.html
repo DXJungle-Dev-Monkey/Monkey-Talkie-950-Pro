@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101810">
   <title>DX Jungle | Monkey Talkie 950 Pro Web Flasher</title>
   <link rel="stylesheet" href="./flasher.css">
-  <script type="module" src="./flasher.js"></script>
+  <script type="module" src="./flasher.js?v=jl1-edition-20261219"></script>
 </head>
 <body>
   <main>
@@ -23,8 +23,8 @@
     </section>
 
     <section class="panel" aria-labelledby="firmware-title">
-      <div class="panel-heading"><div><p class="eyebrow">Stable &amp; JL1 Edition</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
-      <label for="release-select">Available firmware editions</label>
+      <div class="panel-heading"><div><p class="eyebrow">Geteste build &amp; JL1 Edition</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
+      <label for="release-select">Beschikbare firmware-edities</label>
       <select id="release-select" disabled><option>Loading…</option></select>
       <div class="version-grid">
         <div><span>Monkey Talkie</span><strong id="monkey-version">—</strong></div>
@@ -34,19 +34,16 @@
       </div>
       <details><summary>Release notes</summary><div id="release-notes" class="release-notes muted">Choose a release to view its notes.</div></details>
       <p id="edition-note" class="muted small"></p>
-      <p id="firmware-message" class="status" aria-live="polite">The page offers the published stable release and the JL1 Edition stable test build.</p>
-      <div class="row">
-        <button id="refresh-releases" class="button secondary" type="button">Refresh releases</button>
-        <label class="button secondary file-button">Choose local .ffw<input id="firmware-file" type="file" accept=".ffw,application/zip"></label>
-      </div>
-      <p id="local-file-note" class="muted small">Local files are checked for structure, model, protected flash ranges and internal hashes. Verify the source yourself.</p>
-    </section>
+      <p id="firmware-message" class="status" aria-live="polite">De op de radio geteste Monkey Talkie 1.0.5 / Ferrite 0.9.15-build is de vastgepinde stable; de JL1 Edition (stable test) verschijnt hier zodra die is gepubliceerd.</p>
+      <div class="row"><button id="refresh-releases" class="button secondary" type="button">Controleer build opnieuw</button></div>
+      <p class="muted small">Oudere releases en lokale .ffw-bestanden zijn in deze webflasher uitgeschakeld; alleen de vastgepinde stable en de JL1 Edition (stable test) worden aangeboden. De getoonde SHA-256 wordt vóór het flashen gecontroleerd.</p>
+</section>
 
     <section class="panel" aria-labelledby="radio-title">
       <div class="panel-heading"><div><p class="eyebrow">USB · Web Serial</p><h2 id="radio-title">Radio connection</h2></div><span id="connection-state" class="pill">Not connected</span></div>
-      <p class="muted">Use Chrome or Edge on a desktop computer, a USB data cable and a radio already running compatible Ferrite firmware. Close CHIRP, Ferrite Console and other serial programs first.</p>
+      <p class="muted">Use Chrome or Edge on a desktop computer, a USB data cable and a radio already running compatible Ferrite firmware. Click Connect radio, then choose the radio's COM port in the Chrome popup. Close Ferrite Console and other serial programs first.</p>
       <div id="radio-info" class="radio-info">No radio detected.</div>
-      <div class="row"><button id="connect-radio" class="button primary" type="button">Connect radio</button><button id="disconnect-radio" class="button secondary" type="button" disabled>Disconnect</button></div>
+      <div class="row"><button id="connect-radio" class="button primary" type="button">Choose COM port / connect</button><button id="disconnect-radio" class="button secondary" type="button" disabled>Disconnect</button></div>
     </section>
 
     <section class="panel" aria-labelledby="install-title">
@@ -55,8 +52,8 @@
       <div class="battery-row"><span id="battery-text">Battery: connect the radio to check.</span><label><input id="battery-confirm" type="checkbox"> I have charged the radio and want to continue if its battery cannot be read or is below 50%.</label></div>
       <div class="progress-wrap"><div id="progress-bar" role="progressbar" aria-label="Firmware update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span id="progress-text">Ready when a verified firmware and supported radio are selected.</span></div>
       <p id="flash-status" class="status" aria-live="polite">No firmware is being written.</p>
-      <button id="flash-button" class="button primary flash" type="button" disabled>Flash selected firmware</button>
-      <p class="muted small">This update file is unsigned. Published editions are matched against GitHub release metadata and SHA-256 before use. Local files require your own source verification.</p>
+      <button id="flash-button" class="button primary flash" type="button" disabled aria-describedby="flash-status">Flash geselecteerde firmware</button>
+      <p class="muted small">Deze builds zijn unsigned. Alleen de vastgepinde, geteste stable en de JL1 Edition (stable test) zijn beschikbaar; metadata, SHA-256 en de interne FFW-inhoud worden gecontroleerd.</p>
     </section>
 
     <section class="panel">

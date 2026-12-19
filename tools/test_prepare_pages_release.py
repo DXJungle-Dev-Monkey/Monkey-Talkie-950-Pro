@@ -83,5 +83,59 @@ class Packaging(unittest.TestCase):
                      {"edition": "stable", "channel": "stable"})
 
 
+class PinnedPlusJl1Catalogue(unittest.TestCase):
+    """Main packages one pinned tested build; the JL1 Edition prerelease is
+    packaged beside it, never instead of it."""
+
+    def test_main_packages_pinned_stable_and_jl1_editions(self):
+        pinned_fw = b"pinned-ffw-bytes"
+        pinned_meta = {"format": pages.FORMAT, "commit": "abc123",
+                       "monkey_talkie_version": "1.0.5", "ferrite_base_version": "0.9.15",
+                       "firmware": {"file": "MonkeyTalkie950Pro-dev-abc123-Ferrite-v0.9.15.ffw",
+                                    "sha256": hashlib.sha256(pinned_fw).hexdigest()}}
+        pin = {"run_id": 1, "commit": "abc123", "monkey_talkie_version": "1.0.5",
+               "ferrite_base_version": "0.9.15",
+               "firmware_file": pinned_meta["firmware"]["file"],
+               "firmware_sha256": pinned_meta["firmware"]["sha256"]}
+        jl1_fw = b"jl1-ffw-bytes"
+        jl1_meta = {"format": pages.FORMAT, "edition": "jl1", "channel": "stable-test",
+                    "monkey_talkie_version": "1.0.6", "ferrite_base_version": "0.9.15",
+                    "firmware": {"file": "MonkeyTalkie950Pro-JL1-v1.0.6-Ferrite-v0.9.15.ffw",
+                                 "sha256": hashlib.sha256(jl1_fw).hexdigest()}}
+        jl1_meta_bytes = json.dumps(jl1_meta).encode()
+        jl1_rel = release("monkey-jl1-v1.0.6", True)
+        jl1_rel["assets"] = [
+            {"name": "release-metadata.json", "browser_download_url": "https://example.invalid/meta",
+             "digest": "sha256:" + hashlib.sha256(jl1_meta_bytes).hexdigest()},
+            {"name": jl1_meta["firmware"]["file"], "browser_download_url": "https://example.invalid/fw",
+             "digest": "sha256:" + hashlib.sha256(jl1_fw).hexdigest()},
+        ]
+        downloads = {f"{pages.API}?per_page=100": json.dumps([jl1_rel]).encode(),
+                     "https://example.invalid/meta": jl1_meta_bytes,
+                     "https://example.invalid/fw": jl1_fw}
+        with tempfile.TemporaryDirectory() as tmp:
+            artifact = Path(tmp) / "artifact"
+            artifact.mkdir()
+            (artifact / "development-metadata.json").write_text(json.dumps(pinned_meta))
+            (artifact / pin["firmware_file"]).write_bytes(pinned_fw)
+            (artifact / "SHA256SUMS").write_text(
+                f"{pin['firmware_sha256']}  {pin['firmware_file']}\n")
+            pin_path = Path(tmp) / "webflash-testbuild.json"
+            pin_path.write_text(json.dumps(pin))
+            out = Path(tmp) / "releases"
+            with mock.patch.object(pages, "OUT", out), \
+                    mock.patch.object(pages, "PIN_PATH", pin_path), \
+                    mock.patch.object(pages, "get_bytes", side_effect=lambda url: downloads[url]), \
+                    mock.patch.object(sys, "argv", ["prepare_pages_release.py", str(artifact)]):
+                pages.main()
+            catalogue = json.loads((out / "latest.json").read_text())
+            self.assertEqual([e["edition"] for e in catalogue["editions"]], ["stable", "jl1"])
+            self.assertEqual(catalogue["release"]["tag_name"], "monkey-v1.0.5")
+            self.assertFalse(catalogue["release"]["prerelease"])
+            self.assertTrue(catalogue["editions"][1]["release"]["prerelease"])
+            self.assertTrue((out / pin["firmware_file"]).is_file())
+            self.assertTrue((out / "jl1" / jl1_meta["firmware"]["file"]).is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

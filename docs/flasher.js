@@ -3,16 +3,14 @@ import { EDITIONS, editionOf, sha256Hex, validateReleaseMetadata } from "./flash
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
-const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
 const CLIENT = "DX Jungle Monkey Talkie";
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ui = {
   releaseState: $("release-state"), releaseSelect: $("release-select"), monkey: $("monkey-version"), ferrite: $("ferrite-version"),
-  date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"),
-  file: $("firmware-file"), localNote: $("local-file-note"), editionNote: $("edition-note"), connection: $("connection-state"), radioInfo: $("radio-info"),
-  connect: $("connect-radio"), disconnect: $("disconnect-radio"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
+  date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"), editionNote: $("edition-note"),
+  connect: $("connect-radio"), disconnect: $("disconnect-radio"), connection: $("connection-state"), radioInfo: $("radio-info"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
   flash: $("flash-button"), flashStatus: $("flash-status"), bar: $("progress-bar"), barFill: $("progress-bar").firstElementChild,
   progressText: $("progress-text"), refresh: $("refresh-releases"),
 };
@@ -61,7 +59,7 @@ function usableRelease(r) {
 }
 
 const EDITION_NOTES = {
-  stable: "Official stable Monkey Talkie release.",
+  stable: "Vastgepinde, op de radio geteste stable build.",
   jl1: "JL1 Edition stable test build: JL1 background decoder on slot C (434.750 FM, speaker muted, raw audio), PTT menu with event log, free text, CQ and QRV voice. Unofficial Ferrite-based build, tested on hardware; the decoder keeps slot C busy while it is on.",
 };
 
@@ -70,38 +68,54 @@ async function loadReleases() {
   ui.releaseSelect.disabled = true;
   try {
     // GitHub release downloads lack reliable CORS headers. Pages packages the
-    // verified stable release (and the JL1 Edition stable test build, when
-    // published) at build time and serves them from this origin.
+    // pinned tested stable build (and the JL1 Edition stable test prerelease,
+    // when published) at build time and serves them from this origin.
     const catalog = await jsonResponse("./releases/latest.json");
-    const entries = Array.isArray(catalog?.editions) && catalog.editions.length ? catalog.editions : [catalog];
-    releaseRows = [];
+    const entries = Array.isArray(catalog?.editions) && catalog.editions.length ? catalog.editions
+      : Array.isArray(catalog?.releases) ? catalog.releases : [catalog];
+    const rows = [];
     for (const entry of entries) {
-      const release = entry?.release;
-      const firmwareAsset = entry?.firmware;
-      if (!usableRelease(release) || !entry?.metadata_url || !entry?.metadata_sha256 || !firmwareAsset?.url || !firmwareAsset?.digest) {
+      const release = entry?.release || entry;
+      const metadataUrl = entry?.metadata_url || catalog?.metadata_url;
+      const metadataSha256 = entry?.metadata_sha256 || catalog?.metadata_sha256;
+      const firmwareAsset = entry?.firmware || catalog?.firmware;
+      if (!usableRelease(release) || !metadataUrl || !metadataSha256 || !firmwareAsset?.url || !firmwareAsset?.digest) {
         throw new Error("The packaged release catalogue is invalid.");
       }
-      const metadataResponse = await fetch(entry.metadata_url, { cache: "no-store" });
+      const metadataResponse = await fetch(metadataUrl, { cache: "no-store" });
       if (!metadataResponse.ok) throw new Error(`Release metadata download failed (${metadataResponse.status}).`);
       const metadataBytes = new Uint8Array(await metadataResponse.arrayBuffer());
       const metadataSha = await sha256Hex(metadataBytes);
-      if (metadataSha !== entry.metadata_sha256.replace(/^sha256:/i, "").toLowerCase()) {
+      if (metadataSha !== metadataSha256.replace(/^sha256:/i, "").toLowerCase()) {
         throw new Error("The packaged release metadata failed its SHA-256 integrity check.");
       }
       const meta = JSON.parse(new TextDecoder().decode(metadataBytes));
       validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
-      releaseRows.push({ ...release, edition: editionOf(release), metadata: meta, firmware: firmwareAsset });
+      rows.push({ ...release, edition: editionOf(release), metadata: meta, firmware: firmwareAsset });
     }
-    // Stable first and preselected; editions keep catalogue order after that.
-    releaseRows.sort((a, b) => (a.edition === "stable" ? 0 : 1) - (b.edition === "stable" ? 0 : 1));
+    if (!rows.length) throw new Error("No verified Monkey Talkie release is available.");
+    // Exactly one pinned stable build; at most one JL1 Edition beside it.
+    for (const edition of Object.keys(EDITIONS)) {
+      if (rows.filter((r) => r.edition === edition).length > 1) {
+        throw new Error(`The web flasher catalogue contains more than one ${edition} build.`);
+      }
+    }
+    if (!rows.some((r) => r.edition === "stable")) throw new Error("The pinned stable build is missing from the catalogue.");
+    // Stable first and preselected; the JL1 Edition keeps catalogue order after it.
+    rows.sort((a, b) => (a.edition === "stable" ? 0 : 1) - (b.edition === "stable" ? 0 : 1));
+    releaseRows = rows.map((r) => ({ ...r, key: `${r.edition}:${r.tag_name}` }));
     ui.releaseSelect.replaceChildren();
-    releaseRows.forEach((r) => ui.releaseSelect.add(new Option(
-      `${EDITIONS[r.edition].label} · Monkey Talkie v${r.metadata.monkey_talkie_version} · ${new Date(r.published_at).toLocaleDateString()}`,
-      r.tag_name)));
-    ui.releaseSelect.value = releaseRows[0].tag_name;
-    ui.releaseSelect.disabled = false;
-    pill(ui.releaseState, "DX Jungle approved", "ok");
-    await chooseRelease(releaseRows[0].tag_name);
+    releaseRows.forEach((r) => {
+      const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "—";
+      const label = r.edition === "jl1"
+        ? `${EDITIONS.jl1.label} · Monkey Talkie v${r.metadata.monkey_talkie_version} · ${date}`
+        : `${r.name || r.tag_name} · ${date}`;
+      ui.releaseSelect.add(new Option(label, r.key));
+    });
+    ui.releaseSelect.value = releaseRows[0].key;
+    ui.releaseSelect.disabled = releaseRows.length < 2;
+    pill(ui.releaseState, releaseRows.length > 1 ? "Tested builds ready" : "Tested build ready", "ok");
+    await chooseRelease(releaseRows[0].key);
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
     pill(ui.releaseState, "Offline / unavailable", "error");
@@ -116,10 +130,10 @@ async function getVerifiedMetadata(release) {
   return { meta, firmwareAsset };
 }
 
-async function chooseRelease(tag) {
+async function chooseRelease(key) {
   if (selectedFirmware?.source === "local") selectedFirmware.checked.ffw.free();
   selectedFirmware = null;
-  selectedRelease = releaseRows.find((r) => r.tag_name === tag) || null;
+  selectedRelease = releaseRows.find((r) => r.key === key) || null;
   updateFlashButton();
   if (!selectedRelease) return;
   try {
@@ -131,7 +145,9 @@ async function chooseRelease(tag) {
     ui.sha.textContent = meta.firmware.sha256;
     ui.notes.textContent = selectedRelease.body || "No release notes were provided.";
     ui.editionNote.textContent = EDITION_NOTES[selectedRelease.edition] || "";
-    setStatus(ui.firmwareMessage, "Release metadata verified. Download and firmware checks will run before flashing.", "ok");
+    setStatus(ui.firmwareMessage, selectedRelease.edition === "jl1"
+      ? "JL1 Edition metadata verified. De FFW wordt opnieuw gecontroleerd vóór het schrijven."
+      : "De vastgepinde testbuild is geverifieerd. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
     selectedFirmware = { source: "release", meta, asset: firmwareAsset, release: selectedRelease };
   } catch (e) {
     ui.monkey.textContent = ui.ferrite.textContent = ui.date.textContent = ui.sha.textContent = "—";
@@ -176,45 +192,77 @@ async function fetchFirmware(candidate) {
 }
 
 function updateFlashButton() {
-  ui.flash.disabled = flashBusy || !selectedFirmware || !radio || !radio.compatible || !radio.firmware ||
+  ui.flash.disabled = flashBusy || !selectedFirmware || !radio || !radio.transport?.alive || !radio.compatible || !radio.firmware ||
     (radio.batteryPct !== null && radio.batteryPct < 30) || (radio.batteryPct !== null && radio.batteryPct < 50 && !ui.batteryConfirm.checked) ||
     (radio.batteryPct === null && !ui.batteryConfirm.checked);
 }
+
+const NON_FATAL_SERIAL_ERRORS = new Set(["BufferOverrunError", "FramingError", "ParityError", "BreakError"]);
 
 class WebSerialTransport {
   constructor(port) {
     this.port = port;
     this.onData = () => {};
+    this.onClose = () => {};
     this.alive = true;
     this.writeQueue = Promise.resolve();
     this.reader = null;
     this.readTask = this.readLoop();
-    port.addEventListener("disconnect", () => { this.alive = false; this.reader?.cancel().catch(() => {}); });
+    port.addEventListener("disconnect", () => this.stop("The USB cable was unplugged."));
+  }
+  stop(message) {
+    if (!this.alive) return;
+    this.alive = false;
+    this.reader?.cancel().catch(() => {});
+    this.onClose(message);
   }
   async readLoop() {
+    let errors = 0;
+    let since = 0;
     try {
-      while (this.alive && this.port.readable) {
-        const reader = this.port.readable.getReader();
+      while (this.alive) {
+        const readable = this.port.readable;
+        if (!readable) {
+          this.stop("The USB serial port stopped providing data.");
+          return;
+        }
+        const reader = readable.getReader();
         this.reader = reader;
         try {
           while (true) {
             const { value, done } = await reader.read();
-            if (done) break;
+            if (done) {
+              this.stop("The USB serial stream closed.");
+              return;
+            }
             if (value?.length) this.onData(value);
           }
-        } finally { this.reader = null; reader.releaseLock(); }
+        } catch (e) {
+          const now = Date.now();
+          if (now - since > 1000) { since = now; errors = 0; }
+          const name = e?.name ?? "";
+          if (this.alive && NON_FATAL_SERIAL_ERRORS.has(name) && ++errors <= 20) continue;
+          this.stop("USB read stopped: " + e.message);
+          return;
+        } finally {
+          this.reader = null;
+          reader.releaseLock();
+        }
       }
     } catch (e) {
-      if (this.alive) { this.alive = false; ui.radioInfo.textContent = `USB read stopped: ${e.message}`; }
+      this.stop("USB read stopped: " + e.message);
     }
   }
   write(bytes) {
-    this.writeQueue = this.writeQueue.then(async () => {
-      if (!this.alive || !this.port.writable) throw new Error("The USB cable disconnected.");
+    const run = async () => {
+      if (!this.alive) throw new Error("The USB serial connection has stopped.");
+      if (!this.port.writable) throw new Error("The USB serial port is no longer writable.");
       const writer = this.port.writable.getWriter();
       try { await writer.write(bytes); } finally { writer.releaseLock(); }
-    });
-    return this.writeQueue;
+    };
+    const result = this.writeQueue.then(run, run);
+    this.writeQueue = result.catch(() => {});
+    return result;
   }
   async close() {
     this.alive = false;
@@ -223,7 +271,6 @@ class WebSerialTransport {
     try { await this.port.close(); } catch { /* already disconnected */ }
   }
 }
-
 class RadioLink {
   constructor(transport) {
     this.t = transport;
@@ -286,15 +333,29 @@ class RadioLink {
   }
 }
 
-async function connectRadio() {
-  if (!navigator.serial) throw new Error("Web Serial is unavailable. Use desktop Chrome or Edge over HTTPS.");
-  const port = await navigator.serial.requestPort({ filters: [0x1a86, 0x10c4, 0x0403, 0x067b].map((usbVendorId) => ({ usbVendorId })) });
+async function connectRadio(setPhase = () => {}) {
+  if (!window.isSecureContext) throw new Error("Web Serial requires a secure HTTPS page. Open the published GitHub Pages link in desktop Chrome or Edge.");
+  if (!navigator.serial) throw new Error("This browser does not provide Web Serial. Open this page directly in desktop Chrome or Edge.");
+  setPhase("Choose the radio's COM port in the Chrome window…");
+  // Do not filter by USB vendor: RT-950 cables can expose different USB bridge IDs.
+  // A filtered chooser can look like it did not open when the radio uses another ID.
+  const port = await navigator.serial.requestPort();
+  setPhase("COM port selected; opening the USB serial port…");
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 65536 });
   const transport = new WebSerialTransport(port);
   const link = new RadioLink(transport);
+  transport.onClose = (message) => {
+    if (radio?.transport !== transport) return;
+    pill(ui.connection, "Connection interrupted", "error");
+    ui.radioInfo.textContent = message;
+    updateFlashButton();
+  };
   try {
+    setPhase("USB port open; starting the Ferrite link…");
     await link.open();
+    setPhase("Ferrite link started; reading firmware and radio information…");
     const detected = await link.identify();
+    setPhase("Radio identified; reading battery state…");
     const batteryPct = await link.battery();
     radio = { transport, link, compatible: true, firmware: detected.info.firmware, build: detected.info.build?.name || "", layouts: detected.hello.layouts, batteryPct };
     pill(ui.connection, "Ferrite radio detected", "ok");
@@ -449,7 +510,7 @@ async function flashSelectedLocked() {
   if (!confirm(`Install ${chosen.displayName || chosen.asset?.name || chosen.name}? Keep the radio powered and connected until the update completes.`)) return;
   flashBusy = true;
   updateFlashButton();
-  ui.releaseSelect.disabled = ui.file.disabled = true;
+  ui.releaseSelect.disabled = true;
   ui.connect.disabled = ui.disconnect.disabled = true;
   let fw, radioLink = radio.link;
   try {
@@ -516,8 +577,7 @@ async function flashSelectedLocked() {
   } finally {
     if (fw?.ffw && chosen.source === "release") fw.ffw.free();
     flashBusy = false;
-    ui.releaseSelect.disabled = !releaseRows.length;
-    ui.file.disabled = false;
+    ui.releaseSelect.disabled = releaseRows.length < 2;
     ui.connect.disabled = !!radio;
     ui.disconnect.disabled = !radio;
     updateFlashButton();
@@ -527,37 +587,21 @@ async function flashSelectedLocked() {
 ui.releaseSelect.addEventListener("change", () => chooseRelease(ui.releaseSelect.value));
 ui.refresh.addEventListener("click", loadReleases);
 ui.connect.addEventListener("click", async () => {
-  ui.connect.disabled = true;
-  try { await connectRadio(); }
-  catch (e) { pill(ui.connection, "Connection failed", "error"); ui.radioInfo.textContent = e.message; ui.connect.disabled = false; }
+  try {
+    ui.connect.disabled = true;
+    pill(ui.connection, "Waiting for COM port");
+    ui.radioInfo.textContent = "Choose the radio's COM port in the Chrome popup…";
+    await connectRadio((phase) => { ui.radioInfo.textContent = phase; });
+  } catch (e) {
+    pill(ui.connection, "Connection failed", "error");
+    ui.radioInfo.textContent = e.name === "NotFoundError" ? "No COM port selected. Click here and choose the radio's COM port in Chrome." : e.message;
+  } finally {
+    ui.connect.disabled = !!radio;
+  }
 });
 ui.disconnect.addEventListener("click", disconnectRadio);
 ui.batteryConfirm.addEventListener("change", updateFlashButton);
 ui.flash.addEventListener("click", flashSelected);
-ui.file.addEventListener("change", async () => {
-  const file = ui.file.files?.[0];
-  if (!file) return;
-  if (!/\.ffw$/i.test(file.name)) { setStatus(ui.firmwareMessage, "Choose a .ffw update file.", "error"); return; }
-  try {
-    const checked = await prepareFfw(new Uint8Array(await file.arrayBuffer()), file.name);
-    if (selectedFirmware?.source === "local") selectedFirmware.checked.ffw.free();
-    selectedRelease = null;
-    selectedFirmware = { source: "local", name: file.name, displayName: file.name, checked };
-    ui.monkey.textContent = file.name.match(/-v(\d+\.\d+\.\d+)-Ferrite-/i)?.[1] ? `v${file.name.match(/-v(\d+\.\d+\.\d+)-Ferrite-/i)[1]}` : "local file";
-    ui.ferrite.textContent = `v${checked.summary.version}`;
-    ui.date.textContent = "Local file";
-    ui.sha.textContent = checked.sha;
-    ui.notes.textContent = "Local file selected. It has not been authenticated as an official release.";
-    ui.editionNote.textContent = "";
-    ui.localNote.textContent = "Local file was structurally checked, including the RT-950 model, SPI layout, internal hashes and protected memory ranges. This does not authenticate its publisher.";
-    setStatus(ui.firmwareMessage, `Validated local FFW: ${file.name}. SHA-256 ${checked.sha}.`, "ok");
-  } catch (e) {
-    selectedFirmware = null;
-    setStatus(ui.firmwareMessage, e.message, "error");
-  }
-  updateFlashButton();
-});
-
 try {
   await init();
   wasm = core;

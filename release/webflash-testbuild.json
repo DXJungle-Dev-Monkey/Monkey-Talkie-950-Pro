@@ -1,0 +1,10 @@
+{
+  "run_id": 50020034833,
+  "artifact_id": 17100840944,
+  "artifact_name": "monkey-talkie-dev-2e95820092d0d66de039ae740559a4f796e32923",
+  "commit": "2e95820092d0d66de039ae740559a4f796e32923",
+  "monkey_talkie_version": "1.0.5",
+  "ferrite_base_version": "0.9.15",
+  "firmware_file": "MonkeyTalkie950Pro-dev-2e95820-Ferrite-v0.9.15.ffw",
+  "firmware_sha256": "dbc2629144fd7dd29623824e6e3dd8242005b902a843b47bd9a1260c049ad16e"
+}
