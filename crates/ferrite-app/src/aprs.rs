@@ -581,6 +581,9 @@ pub enum Holder {
     Beacon,
     /// Pager mode (DEC-20, APRS-29.3): C listens for POCSAG pages on 0 4 2's frequency.
     Pager,
+    /// JL1 decoder (0 4 7): C listens for JungleLink JL1 on 0 4 7 2's frequency, raw audio to the
+    /// decoder and the speaker muted, like Pager mode.
+    Jl1,
 }
 
 impl Holder {
@@ -591,6 +594,7 @@ impl Holder {
             Holder::Kiss => "KISS",
             Holder::Beacon => "Tracker",
             Holder::Pager => "Pager",
+            Holder::Jl1 => "JL1 decoder",
         }
     }
 
@@ -601,6 +605,7 @@ impl Holder {
             Holder::Kiss => "kiss",
             Holder::Beacon => "beacon", // Tracker (APRS-29.2); the word Console's Live View reads, kept
             Holder::Pager => "pager", // DEC-20.2
+            Holder::Jl1 => "jl1",
         }
     }
 
@@ -611,6 +616,7 @@ impl Holder {
             Some(Holder::Kiss) => 2,
             Some(Holder::Beacon) => 3,
             Some(Holder::Pager) => 4,
+            Some(Holder::Jl1) => 5,
         }) << 4
     }
 }
@@ -659,6 +665,8 @@ impl App {
             Some(Holder::Mode)
         } else if self.set.pocsag_on {
             Some(Holder::Pager) // DEC-20: 0 5 3's Pager
+        } else if self.set.jl1_on {
+            Some(Holder::Jl1) // 0 4 7: the JL1 decoder, like Pager
         } else if self.set.tracker && self.beacons_on() {
             Some(Holder::Beacon) // APRS-29.2: Tracker
         } else {
@@ -701,7 +709,14 @@ impl App {
     /// C has receive priority on its chip (APRS-21.1, decision 181): APRS mode or KISS hold it. Beacons alone
     /// don't: C is then an ordinary watched slot.
     pub fn aprs_prio(&self) -> bool {
-        !self.jl1.open && (self.aprs_on() || self.kiss_on() || self.pager_on())
+        // The JL1 tool open on its own slot owns the receiver; the background decoder on C is a holder
+        // like Pager and gets C's receive priority instead.
+        (self.jl1_decoder_on() || !self.jl1.open) && (self.aprs_on() || self.kiss_on() || self.pager_on() || self.jl1_decoder_on())
+    }
+
+    /// The background JL1 decoder holds C (0 4 7), not in Low Power Mode (PWR-24, like Pager).
+    pub fn jl1_decoder_on(&self) -> bool {
+        self.aprs_holder() == Some(Holder::Jl1)
     }
 
     /// Pager mode holds C (DEC-20): 0 5 3 on Pager, not in Low Power Mode (PWR-24).
@@ -723,7 +738,7 @@ impl App {
     /// APRS-21.3: slot `s` (A or B) transmits on the APRS frequency while C is the APRS slot: voice there needs a
     /// person's PTT twice; VOX and remote PTT never key it.
     pub fn aprs_voice_gate(&self, s: u8) -> bool {
-        self.aprs_c() && !self.pager_on() && s < APRS_SLOT && crate::screens::transmit::tx_freq(self, s) == self.aprs_freq()
+        self.aprs_c() && !self.pager_on() && !self.jl1_decoder_on() && s < APRS_SLOT && crate::screens::transmit::tx_freq(self, s) == self.aprs_freq()
     }
 
     /// Why the APRS slot can't change (APRS-19, KISS-9, APRS-29): what holds it, nothing more (decision 181).
@@ -732,6 +747,7 @@ impl App {
             Some(Holder::Kiss) => "Slot C held by KISS",
             Some(Holder::Beacon) => "Slot C held by Tracker",
             Some(Holder::Pager) => "Slot C held by Pager",
+            Some(Holder::Jl1) => "Slot C held by JL1 decoder",
             _ => "Slot C held by APRS mode",
         }
     }
@@ -746,6 +762,13 @@ impl App {
     pub(crate) fn send_aprs_slot(&mut self) {
         self.out.push(RadioCmd::Awake((self.aprs_prio() as u8) << APRS_SLOT));
         self.out.push(RadioCmd::AprsSlot((self.aprs_c() as u8) << APRS_SLOT));
+        // The background JL1 decoder's raw route on C, wherever the UI is; the tool open on its own
+        // slot sends its own (jl1_enter), and closing it must not cut the decoder's.
+        if self.jl1_decoder_on() {
+            self.send_jl1_slot(1 << APRS_SLOT);
+        } else if !self.jl1.open {
+            self.send_jl1_slot(0);
+        }
     }
 
     /// C becomes the APRS slot or goes back, or what holds it changes (APRS-15, APRS-16, KISS-9, APRS-29): it
@@ -792,12 +815,18 @@ impl App {
 
     /// What C is held on: 0 4 2's frequency in Pager mode (DEC-20), else the APRS frequency.
     pub fn c_freq(&self) -> Freq10 {
-        if self.pager_on() { if self.set.p2000_mode { self.set.p2000_freq } else { self.set.pocsag_freq } } else { self.aprs_freq() }
+        if self.pager_on() {
+            if self.set.p2000_mode { self.set.p2000_freq } else { self.set.pocsag_freq }
+        } else if self.jl1_decoder_on() {
+            self.set.jl1_freq
+        } else {
+            self.aprs_freq()
+        }
     }
 
     /// What the slot is tuned to: its own frequency, or C's held one on the APRS slot.
     pub fn tuned_freq(&self, s: u8) -> Freq10 {
-        if self.jl1.open && s == self.jl1.slot { return self.jl1.freq; }
+        if self.jl1.open && s == self.jl1.slot && !self.jl1_decoder_on() { return self.jl1.freq; }
         if self.aprs_slot(s) { self.c_freq() } else { self.slot(s).freq() }
     }
 
@@ -805,10 +834,11 @@ impl App {
     /// carrier (APRS-10) and the beacon power (APRS-20); the squelch is C's own.
     pub fn tuned_cfg(&self, s: u8) -> SlotCfg {
         let own = *self.slot(s).cfg();
-        if self.jl1.open && s == self.jl1.slot {
+        if (self.jl1.open && s == self.jl1.slot && !self.jl1_decoder_on()) || (self.jl1_decoder_on() && s == APRS_SLOT) {
             // Squelch level 1, not the slot's own: decoder audio is raw (no squelch gating), the
-            // squelch decision only feeds carrier/busy detection, so it must not inherit a high level.
-            return SlotCfg { mode: 0, narrow: false, power: own.power, squelch: 1, busy: 1, ..SlotCfg::default() };
+            // squelch decision only feeds carrier detection, so it must not inherit a high level.
+            // No busy lockout: JL1 transmits when the user asks, carrier or not.
+            return SlotCfg { mode: 0, narrow: false, power: own.power, squelch: 1, busy: 0, ..SlotCfg::default() };
         }
         if !self.aprs_slot(s) {
             return own;
@@ -856,7 +886,11 @@ impl App {
         if v != 4 {
             self.pager_was = None;
         }
+        if v != 5 {
+            self.jl1_was = None;
+        }
         self.set.pocsag_on = v == 4; // DEC-20: Pager, the same switch as 0 4 2 2
+        self.set.jl1_on = v == 5; // JL1 decoder, the same switch as 0 4 7 1
         // Leaving Tracker: the beacon mode it set itself goes back to what it was (off or manual).
         if v != 1 {
             if let Some(was) = self.tracker_was.take() {
@@ -882,6 +916,15 @@ impl App {
             }
             3 => self.show_toast(b"KISS on", crate::settings::KISS_VIA[(port as usize).saturating_sub(1) % 2].as_bytes(), false),
             0 if was == 4 => self.toast_t(b"Pager off", txt!("slot C restored")),
+            0 if was == 5 => self.toast_t(b"JL1 decoder off", txt!("slot C restored")),
+            5 => {
+                let mut b = Buf::<28>::new();
+                let _ = uwrite!(b, "C on {}", Txt(crate::slot::mhz3(self.set.jl1_freq).as_bytes()));
+                if was != 0 && was != 5 {
+                    let _ = uwrite!(b, ", {} off", crate::settings::APRS_WAS[was as usize]);
+                }
+                self.show_toast(b"JL1 decoder on", b.as_bytes(), false);
+            }
             4 => {
                 // DEC-20: what Pager took C from
                 let mut b = Buf::<28>::new();
@@ -936,6 +979,33 @@ impl App {
     /// 0 4 2's frequency changed: C retunes when it is the pager slot (DEC-20).
     pub(crate) fn pager_retune(&mut self) {
         if self.pager_on() {
+            self.send_slot(APRS_SLOT);
+        }
+    }
+
+    /// 0 4 7 1, Decode: the JL1 decoder on, remembering the APRS mode it replaces; off puts that back
+    /// (as Pager, DEC-20). The toast names what it took C from, so nothing goes deaf silently.
+    pub(crate) fn set_jl1_decoder(&mut self, on: bool) {
+        if on == self.set.jl1_on {
+            return;
+        }
+        if on {
+            let was = self.set.aprs_select();
+            self.set_aprs_select(5);
+            self.jl1_was = Some(was);
+        } else {
+            let back = self.jl1_was.take().unwrap_or(0);
+            self.set_aprs_select(back);
+        }
+        if self.radio_mute() != self.radio.mute_sent {
+            self.send_mute();
+        }
+    }
+
+    /// 0 4 7 2's frequency changed: C retunes when it is the JL1 slot, and the tool follows.
+    pub(crate) fn jl1_retune(&mut self) {
+        self.jl1.freq = self.set.jl1_freq;
+        if self.jl1_decoder_on() {
             self.send_slot(APRS_SLOT);
         }
     }

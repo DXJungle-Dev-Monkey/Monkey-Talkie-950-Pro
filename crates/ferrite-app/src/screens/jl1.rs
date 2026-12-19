@@ -96,36 +96,39 @@ impl View for Jl1 {
     fn render(self,app:&mut App,lcd:&mut impl Panel,_:&Cx<impl ChannelStore>) {
         // Header and body redraw separately: a key press must not repaint
         // (and re-send over SPI) the frequency header as well.
-        let head=Mix::new().h(&app.jl1.freq).get();
+        let head=Mix::new().h(&app.jl1.freq).h(&app.jl1_decoder_on()).get();
         if app.dirty(R_TOP,head){
             let mut f=Buf::<16>::new();
             super::lists::mhz_text(app.jl1.freq,&mut f); f.push(b" FM");
             ferrite_ui::canvas::banded(lcd,0,22,240,42,BG,|lcd|{
                 lcd.text4(8,41,f.as_bytes(),&UI_15B,TEXT,BG);
-                lcd.text4(8,57,b"DX Jungle  |  Broadcast",&UI_12,SUB,BG);
+                let sub:&[u8]=if app.jl1_decoder_on() {b"Decoder on C  |  raw audio"}else{b"DX Jungle  |  Broadcast"};
+                lcd.text4(8,57,sub,&UI_12,SUB,BG);
                 lcd.fill(0,63,240,1,LINE);
             });
         }
+        // The carrier comes and goes with squelch noise on a raw FM channel; it must not repaint
+        // the whole page over SPI each time (that made the tool feel slow, worst after the log,
+        // whose regions it also had to repaint). It lives in its own small band below.
         let state=&app.jl1;
-        let hash=Mix::new().h(&self).h(&state.version).h(&state.status).h(&state.len).h(&state.draft).get();
-        if !app.dirty(R_PAGE,hash){return;}
+        let hash=Mix::new().h(&self).h(&state.version).h(&state.status).h(&state.len).h(&state.draft).h(&state.unseen).h(&app.jl1_decoder_on()).get();
+        let body=app.dirty(R_PAGE,hash);
+        if body {
         let s=&app.jl1;
         ferrite_ui::canvas::banded(lcd,0,64,240,234,BG,|lcd|{
             if self.page==1 {
                 lcd.text4(8,86,b"JL1 actions",&UI_15B,TEXT,BG);
                 // Filled selection row, as every other list (screens/lists.rs):
                 // blue text alone is invisible in the night theme, where
-                // BLUE and TEXT are the same ink. TX items grey out while the
-                // channel is busy; the log always opens.
+                // BLUE and TEXT are the same ink. Nothing greys out: sending
+                // is never refused for a carrier, it is only noted.
                 let items:[&[u8];4]=[b"1  Event log",b"2  Free text",b"3  CQ",b"4  QRV voice"];
                 for (i,label) in items.iter().enumerate() {
                     let y=113+i as i32*30;
-                    let grey=s.carrier && i>0;
                     if self.pick==i as u8 { lcd.fill(0,y-19,240,28,BLUE); }
-                    let fg=if self.pick==i as u8 {BLUE_FG}else if grey {DIM}else{TEXT};
+                    let fg=if self.pick==i as u8 {BLUE_FG}else{TEXT};
                     lcd.text4(8,y,label,&UI_15B,fg,if self.pick==i as u8 {BLUE}else{BG});
                 }
-                if s.carrier {lcd.text4(8,243,b"Channel busy",&UI_12B,AMBER,BG);}
                 lcd.text4(8,263,app.set.callsign.as_bytes(),&UI_12,SUB,BG);
             } else if self.page==2 {
                 lcd.text4(8,84,b"Free text - one packet",&UI_15B,TEXT,BG);
@@ -144,13 +147,13 @@ impl View for Jl1 {
             } else {
                 // Minimal live screen: status and a count only. Message texts live in the Event
                 // Log (PTT menu, 1), so a received message costs no big redraw here.
-                let status:&[u8]=match s.status {1=>b"TX: sending...",2=>b"Sent (unconfirmed) - RX",3=>b"Stopped / refused - RX",_=>if s.carrier {b"Channel busy"}else{b"RX: listening"}};
-                lcd.text4(8,106,status,&UI_15B,if s.busy {RED}else if s.carrier {AMBER}else{TEXT},BG);
                 let mut b=Buf::<32>::new();
                 if s.unseen>0 {let _=ufmt::uwrite!(b,"{} new in Event log",s.unseen);}
                 else {let _=ufmt::uwrite!(b,"No new messages");}
                 lcd.text4(8,136,b.as_bytes(),&UI_12,SUB,BG);
                 lcd.text4(8,160,b"PTT: log / text / CQ / QRV",&UI_12,DIM,BG);
+                let raw:&[u8]=if app.jl1_decoder_on() {b"Raw audio, speaker muted"}else{b"Raw audio to decoder"};
+                lcd.text4(8,182,raw,&UI_12,SUB,BG);
                 if s.len>0 {
                     lcd.fill(0,250,240,1,LINE);
                     lcd.text4(8,266,b"Draft:",&UI_12B,SUB,BG);
@@ -158,5 +161,24 @@ impl View for Jl1 {
                 }
             }
         });
+        }
+        if self.page<=1 {
+            let (carrier,status_n,busy)=(app.jl1.carrier,app.jl1.status,app.jl1.busy);
+            let sh=Mix::new().h(&self.page).h(&carrier).h(&status_n).h(&busy).get();
+            if body || app.dirty(R_NOTE,sh) {
+                app.dirty(R_NOTE,sh);
+                if self.page==0 {
+                    let status:&[u8]=match status_n {1=>b"TX: sending...",2=>b"Sent (unconfirmed) - RX",3=>b"Stopped / refused - RX",_=>if carrier {b"RX: carrier"}else{b"RX: listening"}};
+                    let fg=if busy {RED}else if carrier {AMBER}else{TEXT};
+                    ferrite_ui::canvas::banded(lcd,0,88,240,24,BG,|lcd|{
+                        lcd.text4(8,106,status,&UI_15B,fg,BG);
+                    });
+                } else {
+                    ferrite_ui::canvas::banded(lcd,0,228,240,24,BG,|lcd|{
+                        if carrier {lcd.text4(8,243,b"Carrier on channel",&UI_12B,AMBER,BG);}
+                    });
+                }
+            }
+        }
     }
 }

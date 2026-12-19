@@ -445,6 +445,8 @@ pub struct App {
     tracker_was: Option<u8>,
     /// DEC-20: the 0 5 3 value Pager replaced when 0 4 2 2 turned it on (RAM only: Off after a restart).
     pager_was: Option<u8>,
+    /// The APRS mode the JL1 decoder replaced (0 4 7 1), put back when it goes off, as Pager's.
+    jl1_was: Option<u8>,
     /// MODE-5.1: # paused home's scope strip (single + scope), so the watch and APRS have the receiver (RAM only).
     pub(crate) strip_paused: bool,
     /// The armed reset's # was held 3 s ([`screens::confirm`]): done at the next tick, which has the store.
@@ -616,6 +618,7 @@ impl App {
             aprs_st: 0,
             tracker_was: None,
             pager_was: None,
+            jl1_was: None,
             strip_paused: false,
             want_reset: false,
             clock_set: None,
@@ -762,7 +765,8 @@ impl App {
             }
             k => {
                 let (param, value) = slot::params(&self.tuned_cfg(slot))[k as usize - 1];
-                let value = if param == Param::Squelch { self.sq_level(slot) as i32 } else { value };
+                // JL1's squelch is the overlay's level 1 (carrier detection only), not the slot's own.
+                let value = if param == Param::Squelch && !self.jl1_slot(slot) { self.sq_level(slot) as i32 } else { value };
                 RadioCmd::SlotParam { slot, param, value }
             }
         }
@@ -1043,7 +1047,7 @@ impl App {
 
     /// The mail badge's count (INBOX-3.1): unread messages to us and unread pages (DEC-22).
     pub fn badge(&self) -> u8 {
-        self.inbox.saturating_add(self.pages_unread)
+        self.inbox.saturating_add(self.pages_unread).saturating_add(self.jl1.unseen.min(255) as u8)
     }
 
     /// The unread pages at power on (DEC-22), after [`App::set_inbox`].
@@ -1057,6 +1061,9 @@ impl App {
             self.log_unread = self.log_unread.saturating_sub(1);
             if e.src == crate::data::Src::Pocsag {
                 self.pages_unread = self.pages_unread.saturating_sub(1);
+            }
+            if e.src == crate::data::Src::Jl1 {
+                self.jl1.unseen = self.jl1.unseen.saturating_sub(1);
             }
         }
     }
@@ -1416,9 +1423,10 @@ impl App {
             }
             // KEY-7: from any screen; works locked too (KEY-14.1, KEY-14.2). Each screen says what PTT does there. PTT B keys
             // slot B; PTT A and the side connector's key the active slot (decision 77, as nicFW).
-            // JL1 PTT is a UI action, never voice nor pager/ACARS compose.
-            if self.jl1.open || self.jl1.busy {
-                // Also behind the tool's Event Log view: PTT there must never key voice on the overlay.
+            // JL1 PTT is a UI action, never voice nor pager/ACARS compose: on the tool screen, and
+            // behind its Event Log view, PTT must never key voice on the overlay. The background
+            // decoder alone blocks nothing: A and B transmit as ever.
+            if self.jl1.busy || (self.jl1.open && self.jl1_kept()) {
                 if self.jl1_screen() && !self.locked() { self.screen.ptt(self, true); }
                 return;
             }
@@ -1441,6 +1449,9 @@ impl App {
             }
             if !hf && self.pager_on() && self.aprs_slot(s) {
                 return self.open(Dest::Pages); // DEC-21: PTT on the pager slot opens Pages, never transmits
+            }
+            if !hf && self.jl1_decoder_on() && self.aprs_slot(s) {
+                return self.open(Dest::Jl1); // PTT on the JL1 slot opens the tool (its PTT menu sends)
             }
             if !hf && self.aprs_slot(s) {
                 return self.open(Dest::Compose);
@@ -1584,9 +1595,11 @@ impl App {
             self.show_toast(b"Watch off", b"HF needs the relay", false); // WATCH-11.2
         }
         (self.rx_mask, self.scan_mask, self.relay_mask) = (rx, scan, relay);
-        if self.jl1.open {
-            let carrier = live.slots[self.jl1.slot as usize % SLOTS].carrier;
-            if carrier != self.jl1.carrier { self.jl1.carrier = carrier; self.jl1.version = self.jl1.version.wrapping_add(1); }
+        if self.jl1.open || self.jl1_decoder_on() {
+            let slot = if self.jl1_decoder_on() { aprs::APRS_SLOT } else { self.jl1.slot };
+            let carrier = live.slots[slot as usize % SLOTS].carrier;
+            // No version bump: carrier flicker must not repaint the tool page (its status band keys on it).
+            self.jl1.carrier = carrier;
         }
         if let Some(t) = self.toast.filter(|t| after(now, t.until)) {
             self.toast = None;
@@ -1951,7 +1964,7 @@ impl App {
 
     /// The watched slots: Watch's, and C while it is the APRS slot (APRS-16, KISS-9).
     pub(crate) fn watch_mask(&self) -> u8 {
-        if self.jl1.open { return 1 << self.jl1.slot; }
+        if self.jl1.open && !self.jl1_decoder_on() { return 1 << self.jl1.slot; }
         if self.sstv.open {
             return 1 << self.active; // SSTV-1: paused while the screen is open, whoever asks for the watch
         }

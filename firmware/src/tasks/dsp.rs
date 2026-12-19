@@ -560,7 +560,9 @@ pub async fn task() {
                 // (`running` says Off meanwhile, so the decoder wanted is made again when SSTV lets go)
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
                 // ACARS-11: likewise ACARS's (SSTV first: the two screens are never open together)
-                let claim = if jl1 { Claim::Jl1 } else if sstv { Claim::Sstv } else if acars { Claim::Acars } else { Claim::None };
+                // SSTV/ACARS screens borrow the decoder slot from a background JL1 decoder, which
+                // resumes when they close; APRS never shares it (JL1 holds slot C instead of APRS).
+                let claim = if sstv { Claim::Sstv } else if acars { Claim::Acars } else if jl1 { Claim::Jl1 } else { Claim::None };
                 if claim != slot.claim() {
                     slot.set(claim, DecoderKind::Off);
                     running = DecoderKind::Off;

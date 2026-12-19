@@ -409,7 +409,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         let mut cnt = Buf::<16>::new();
         // APRS-29.2: Tracker decodes nothing, so no counts
         let tracker = k.holder == Holder::Beacon;
-        if matches!(k.holder, Holder::Kiss | Holder::Pager) {
+        if matches!(k.holder, Holder::Kiss | Holder::Pager | Holder::Jl1) {
             cnt = k.right; // DEC-20.1: the pages
         } else if !tracker {
             let _ = uwrite!(cnt, "{} heard", n);
@@ -433,12 +433,14 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         if msg {
             if k.holder == Holder::Pager {
                 let _ = uwrite!(mt, "{} new page{}", k.unread, if k.unread == 1 { "" } else { "s" }); // DEC-22
+            } else if k.holder == Holder::Jl1 {
+                let _ = uwrite!(mt, "{} new JL1 message{}", k.unread, if k.unread == 1 { "" } else { "s" });
             } else {
                 let _ = uwrite!(mt, "{} new from {}", k.unread, crate::screens::lists::Txt(k.unread_from.as_bytes()));
             }
         }
         // DEC-20.1: the pager card is drawn as KISS's: its line, no stations or beacon fate
-        let kiss = matches!(k.holder, Holder::Kiss | Holder::Pager);
+        let kiss = matches!(k.holder, Holder::Kiss | Holder::Pager | Holder::Jl1);
         // KISS its frames; Tracker its interval and position source (APRS-29.2: no stations, it decodes nothing)
         let first = if kiss || tracker { k.line.as_bytes() } else { app.nothing_heard(data).as_bytes() };
         if app.dirty(R_INFO + p, Mix::new().all(&k.rows[..2]).h(&k.rows_n.min(2)).h(&mt).h(&first).get()) {
@@ -461,7 +463,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         // interval and the position's source).
         let third = if msg { 1 } else { 2 };
         // DEC-20.1: the pager's third row counts its hidden pages
-        let (ft, fc) = if !k.fate.is_empty() && (!kiss || k.holder == Holder::Pager) {
+        let (ft, fc) = if !k.fate.is_empty() && (!kiss || matches!(k.holder, Holder::Pager | Holder::Jl1)) {
             (k.fate.as_bytes(), if k.fate_warn { AMBER } else { SUB })
         } else {
             (&b""[..], SUB)
@@ -598,6 +600,9 @@ impl View for Home {
                 (Key::Menu, Short | Long) if app.pager_on() => {
                     return app.open_screen(Screen::Options(super::opts::Options { of: super::opts::Of::PagerCard, row: 0, confirm: false }));
                 }
+                // OK on the JL1 slot is the tool; hold MENU its decoder settings (0 4 7)
+                (Key::Menu, Short) if app.jl1_decoder_on() => return app.open(Dest::Jl1),
+                (Key::Menu, Long) if app.jl1_decoder_on() => return app.open(Dest::Sub(4, 7)),
                 // APRS-17.3.1: OK is what the hint bar says, the heard list at once (APRS mode, KISS); hold MENU is
                 // the APRS list. With beacons alone OK still opens the list on Beacon now, so a tap never transmits.
                 (Key::Menu, Short) if app.aprs_holder() != Some(crate::aprs::Holder::Beacon) => return app.open(Dest::AprsHeard),
@@ -611,9 +616,9 @@ impl View for Home {
                 // MENU-34: hold ABC on the APRS slot opens its quick page, whatever holds C
                 (Key::Slot, Long) => return app.open_screen(super::qgrid::Page::Aprs.screen()),
                 // APRS-17.8: hold V/M on the APRS slot sends a beacon (a hold, so a bump never transmits)
-                (Key::VfoMem, Long) if !app.pager_on() => return super::opts::beacon_now(app, store),
+                (Key::VfoMem, Long) if !app.pager_on() && !app.jl1_decoder_on() => return super::opts::beacon_now(app, store),
                 // a tap says how (KISS and Pager hold C with no beacons: their refusal, below)
-                (Key::VfoMem, Short) if !matches!(app.aprs_holder(), Some(crate::aprs::Holder::Kiss | crate::aprs::Holder::Pager)) => {
+                (Key::VfoMem, Short) if !matches!(app.aprs_holder(), Some(crate::aprs::Holder::Kiss | crate::aprs::Holder::Pager | crate::aprs::Holder::Jl1)) => {
                     app.show_toast(b"Hold V/M", b"to send a beacon", false);
                     return;
                 }
@@ -760,12 +765,15 @@ impl Home {
             let ok = match app.aprs_holder() {
                 Some(crate::aprs::Holder::Beacon) => ("OK", "Send"),
                 Some(crate::aprs::Holder::Pager) => ("OK", "Pages"), // DEC-21
+                Some(crate::aprs::Holder::Jl1) => ("OK", "JL1 Tool"),
                 _ => ("OK", "Heard"),
             };
             let third = if app.watched_rx() {
                 ("#", "Pause")
             } else if app.pager_on() {
                 ("Hold MENU", "Pager")
+            } else if app.jl1_decoder_on() {
+                ("Hold MENU", "JL1")
             } else {
                 ("Hold MENU", "APRS")
             };
@@ -870,6 +878,11 @@ const STAR_OFF_MS: u32 = 1000;
 
 fn quick_mute(app: &mut App) {
     let a = app.active;
+    if app.jl1_decoder_on() && a == crate::aprs::APRS_SLOT {
+        // The decoder's speaker mute is derived, not the user's: * can't unmute raw data audio.
+        app.show_toast(b"JL1 decoder", b"speaker muted", false);
+        return;
+    }
     let bit = 1 << a;
     // HOME-15.1: \* \* within a second turns a slot off; a later \* only unmutes
     let quick = app.star_at != 0 && ((app.now as u16).wrapping_sub(app.star_at & !1) as u32) < STAR_OFF_MS;

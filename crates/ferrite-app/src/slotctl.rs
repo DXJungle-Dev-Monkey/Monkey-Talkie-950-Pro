@@ -214,6 +214,8 @@ impl App {
         match self.aprs_holder() {
             Some(crate::aprs::Holder::Kiss) => "slot C held by KISS (KISS-9)",
             Some(crate::aprs::Holder::Beacon) => "slot C held by Tracker (APRS-29.2)",
+            Some(crate::aprs::Holder::Pager) => "slot C held by Pager (DEC-20)",
+            Some(crate::aprs::Holder::Jl1) => "slot C held by JL1 decoder (0 4 7)",
             _ => "slot C held by APRS mode (APRS-19)",
         }
     }

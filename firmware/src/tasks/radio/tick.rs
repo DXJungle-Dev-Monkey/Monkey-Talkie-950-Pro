@@ -507,8 +507,9 @@ impl Radio {
         let aprs_arming = (0..2u8).find(|&n| {
             listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.aprs_slots & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
         });
-        // JL1 raw: while the tool is open its chip feeds the decoder unconditionally (no squelch
-        // decision in the path); squelch/carrier state is still tracked for busy lockout and the UI.
+        // JL1 raw: the tool's slot, or slot C while the background decoder holds it, feeds the
+        // decoder unconditionally while its chip has the path (no squelch decision in the path);
+        // squelch/carrier state is still tracked for the UI. Heard voice on A/B wins the route.
         let jl1_raw = (0..2u8).find(|&n| {
             listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.jl1_slots & 1 << s != 0)
         });

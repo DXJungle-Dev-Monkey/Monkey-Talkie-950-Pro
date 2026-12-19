@@ -98,7 +98,9 @@ impl App {
         // FLEX's raw discriminator stream must stay open for the decoder, but its 1600-baud data is not useful
         // on the speaker. This is a derived mute bit, so turning P2000 off restores the user's prior slot state.
         let flex_speaker_mute = ((self.pager_on() && self.set.p2000_mode) as u8) << crate::aprs::APRS_SLOT;
-        self.mute | monitor_off | flex_speaker_mute
+        // The JL1 decoder's raw stream likewise: derived, so turning it off restores C's own mute.
+        let jl1_speaker_mute = (self.jl1_decoder_on() as u8) << crate::aprs::APRS_SLOT;
+        self.mute | monitor_off | flex_speaker_mute | jl1_speaker_mute
     }
 
     /// [`App::radio_mute`] to the Radio task.

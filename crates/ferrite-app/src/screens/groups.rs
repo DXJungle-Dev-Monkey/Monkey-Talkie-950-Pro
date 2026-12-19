@@ -169,11 +169,12 @@ const G4: Items = items!(
     "Popups|On|", txtc!("A 3 s toast for each decode."),
     "P2000||", txtc!("Receive P2000 FLEX pages: decoder, frequency and capcode filter."),
     "Weather alerts|On|", txtc!("SAME and your location codes."),
+    "JL1 decoder|Off|", txtc!("JungleLink JL1 in the background on slot C, raw audio, speaker muted."),
 );
 const G5: Items = items!(
     "Heard||", txtc!("Stations heard, newest first."),
     "Messages||", txtc!("Messages sent to you and by you."),
-    "APRS mode|Off|", txtc!("Off, Tracker (beacons only), On, KISS or Pager."),
+    "APRS mode|Off|", txtc!("Off, Tracker (beacons only), On, KISS, Pager or JL1."),
     "Frequency|144.390|", txtc!("OK types it; # the region's."),
     "My station|SSID 9|", txtc!("SSID, symbol, comment, position."),
     "Beacon|Off|", txtc!("When to beacon: manual, timed, smart."),
@@ -231,7 +232,7 @@ pub(crate) const GROUP_ITEMS: [Items; 9] = [G1, G2, G3, G4, G5, G6, G7, G8, G9];
 const SHORT: [&str; 9] = ["Scan", "Channels", "Tools", "Decoders", "APRS", "GPS", "Display", "Transmit", "System"];
 
 /// The third-level lists, by group and item.
-pub(crate) const SUBS: [((u8, u8), Items); 25] = [
+pub(crate) const SUBS: [((u8, u8), Items); 26] = [
     ((1, 6), items!(
         "Pause time|1 min|", txtc!("# on home pauses watch this long."),
         "Direction|Up|", txtc!("Scan up or down."),
@@ -269,6 +270,12 @@ pub(crate) const SUBS: [((u8, u8), Items); 25] = [
     ((4, 6), items!(
         "SAME|On|", txtc!("Decode weather alerts."),
         "Location codes|None|", txtc!("Up to 8 FIPS or CLC codes."),
+    )),
+    ((4, 7), items!(
+        "Decode|Off|", txtc!("JL1 decoder on slot C; takes C from APRS or Pager."),
+        "Frequency|434.750|", txtc!("The JL1 channel, FM wide; OK types it."),
+        "Messages||", txtc!("JL1 messages heard, newest first."),
+        "JL1 Tool||", txtc!("Send CQ, free text or QRV voice."),
     )),
     ((5, 5), items!(
         "SSID|7 Handheld|", txtc!("0-15 after your callsign."),
@@ -1205,6 +1212,26 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             if app.pages_unread > 0 { let _ = uwrite!(b, "{} new", app.pages_unread); }
             false
         }
+        [4, 7] => {
+            if s.jl1_on {
+                b.set(crate::slot::mhz3(s.jl1_freq).as_bytes());
+            } else {
+                b.set(b"Off");
+            }
+            s.jl1_on
+        }
+        [4, 7, 1] => {
+            b.set(if s.jl1_on { b"On" } else { b"Off" });
+            s.jl1_on
+        }
+        [4, 7, 2] => {
+            b.set(crate::slot::mhz3(s.jl1_freq).as_bytes());
+            s.jl1_freq != Settings::DEFAULT.jl1_freq
+        }
+        [4, 7, 3] => {
+            if app.jl1.unseen > 0 { let _ = uwrite!(b, "{} new", app.jl1.unseen); }
+            false
+        }
         [9, 2] => {
             b.set(if dev.bt { b"BT connected".as_slice() } else if s.bt { b"BT on" } else { b"BT off" });
             s.bt
@@ -1356,6 +1383,13 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         }
         [4, 5, 3] => return false,
         [4, 5, 4] => return false,
+        [4, 7, 1] => { let on = !s.jl1_on; app.set_jl1_decoder(on); }
+        // 12.5 kHz steps, the JL1 channel raster the tool tunes by.
+        [4, 7, 2] => {
+            s.jl1_freq = (s.jl1_freq as i64 + d as i64 * 1250).clamp(13_600_000, 48_000_000) as ferrite_core::freq::Freq10;
+            app.jl1_retune();
+        }
+        [4, 7, 3] | [4, 7, 4] => return false,
         [4, 2, 3] => {
             let freq = if s.p2000_mode { &mut s.p2000_freq } else { &mut s.pocsag_freq };
             *freq = (*freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
@@ -1450,6 +1484,8 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [5, 9, 9] => app.edit_aprs(0, |c, _| c.reply &= !1), // APRS-57: off, the rest kept
         [4, 2, 2] => app.set_pager_mode(0),
         [4, 5, 1] => { if s.p2000_mode { app.set_pager_mode(0); } },
+        [4, 7, 1] => app.set_jl1_decoder(false),
+        [4, 7, 2] => { s.jl1_freq = d.jl1_freq; app.jl1_retune(); },
         [4, 5, 2] => { s.p2000_freq = d.p2000_freq; app.pager_retune(); },
         [4, 5, 3] => s.p2000_cap = d.p2000_cap,
         [4, 2, 3] => {
@@ -1791,6 +1827,13 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
         [4, 5, 4] => {
             if let Some(d) = nav::menu0(&[4, 2, 1]) { app.open(d); restore_row(app); }
         }
+        [4, 7, 2] => super::entry::open_setting(app, super::entry::FreqSet::Jl1),
+        [4, 7, 3] => {
+            app.jl1.unseen = 0;
+            app.push_back();
+            app.screen = crate::Screen::Log(super::log::Log::jl1());
+        }
+        [4, 7, 4] => app.open(nav::Dest::Jl1),
         [6, 6] if ok => {
             app.text = Buf::new();
             app.open(Dest::Text(super::text::TextFor::Clock));

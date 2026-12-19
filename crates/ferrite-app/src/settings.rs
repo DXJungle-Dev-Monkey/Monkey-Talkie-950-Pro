@@ -133,11 +133,11 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
 pub const PAGER_SPEEDS: ferrite_core::strtab::List = ferrite_core::strtab::List("1200\x002400\x00512\0");
-pub const APRS_MODES: [&str; 5] = ["Off", "Tracker", "On", "KISS", "Pager"];
+pub const APRS_MODES: [&str; 6] = ["Off", "Tracker", "On", "KISS", "Pager", "JL1"];
 /// 0 4 2 2: the separate pager decoders.
 pub const PAGER_MODES: [&str; 3] = ["Off", "POCSAG", "P2000 FLEX"];
 /// DEC-20: 0 5 3's values as Pager's toast names what it turned off.
-pub const APRS_WAS: [&str; 5] = ["", "Tracker", "APRS", "KISS", ""];
+pub const APRS_WAS: [&str; 6] = ["", "Tracker", "APRS", "KISS", "Pager", "JL1"];
 /// 0 5 8's values (KISS-6.1): the KISS port, by `kiss_port`'s numbers (1 cable, 2 Bluetooth).
 pub const KISS_VIA: [&str; 2] = ["Cable", "Bluetooth"];
 /// 0 5 9 7 (WATCH-17.3, decision 295): who wins a chip shared with the APRS slot. 0, the default, APRS first.
@@ -205,6 +205,10 @@ pub struct Settings {
     pub p2000_mode: bool,
     pub p2000_freq: Freq10,
     pub p2000_cap: u32,
+    /// 0 4 7 (JL1 decoder): the background JL1 decoder holds slot C like Pager mode (DEC-20), raw audio
+    /// to the decoder, speaker muted; its frequency in 10 Hz units.
+    pub jl1_on: bool,
+    pub jl1_freq: Freq10,
     /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, 2400 or 512).
     pub pocsag_fast: u8,
     /// 0 4 4 (DEC-7): a toast for each decoder hit (pages and the other decoders); off, they only go to the
@@ -589,6 +593,8 @@ impl Settings {
             2
         } else if self.pocsag_on {
             4 // DEC-20
+        } else if self.jl1_on {
+            5 // JL1 decoder on slot C, like Pager
         } else if self.tracker {
             1
         } else {
@@ -626,6 +632,8 @@ impl Settings {
         p2000_mode: false,
         p2000_freq: 16_965_000,
         p2000_cap: 0,
+        jl1_on: false,
+        jl1_freq: 43_475_000,
         pocsag_fast: 0,
         popups: true,
         key_beep: true,

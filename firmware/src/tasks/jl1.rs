@@ -1,4 +1,4 @@
-//! JL1 tool's UI task bridge. Reuses Ferrite's bounded data key/unkey path.
+//! JL1 UI task bridge: the tool screen and the background decoder on slot C (0 4 7). Reuses Ferrite's bounded data key/unkey path.
 use crate::{chan::DSP,store::Store};
 use ferrite_app::{App,data::{Event,Src},screens::transmit};
 use ferrite_core::msg::{DspCmd,LiveAll};
@@ -12,23 +12,27 @@ pub struct Tool { tx:Tx, on:bool, freq:u32 }
 impl Tool {
     pub const fn new()->Self {Self{tx:Tx::Idle,on:false,freq:0}}
     pub fn due(&self,app:&App)->bool {
-        app.jl1.open || self.on || !matches!(self.tx,Tx::Idle) || !JL1_RX.is_empty()
+        app.jl1.open || app.jl1_decoder_on() || self.on || !matches!(self.tx,Tx::Idle) || !JL1_RX.is_empty()
     }
     #[inline(never)]
     pub fn poll(&mut self,app:&mut App,store:&Store,live:&LiveAll,now:u32) {
         if app.jl1.open && !app.jl1_kept() {
             if app.jl1.busy {app.jl1.stop=true;}else{app.jl1_close();}
         }
-        let want=app.jl1.open && app.jl1_kept();
-        let freq=app.jl1.freq;
+        // The decoder runs on slot C whatever screen is up; the tool alone runs only while kept.
+        // While another slot transmits the radio gives it the pad, so decoding pauses there and
+        // resumes after: nothing to do here but not log our own transmission's tail.
+        let want=app.jl1_decoder_on() || (app.jl1.open && app.jl1_kept());
+        let freq=if app.jl1_decoder_on() {app.settings().jl1_freq} else {app.jl1.freq};
         if self.on!=want || want && self.freq!=freq {
             while JL1_RX.try_receive().is_ok() {}
             if DSP.try_send(DspCmd::Jl1(want)).is_ok(){self.on=want;self.freq=freq;}
         }
         while let Ok(m)=JL1_RX.try_receive() {
             if want && self.on && self.freq==freq && !app.jl1.busy {
-                app.jl1_heard();
-                store.log(&Event{src:Src::Jl1,ago_s:0,freq,slot:app.jl1.slot,unread:true,id:0,x:0,y:0,pos:None,part:0,name:Buf::from(m.name()),text:Buf::from(m.text())});
+                let slot=if app.jl1_decoder_on() {ferrite_app::aprs::APRS_SLOT} else {app.jl1.slot};
+                app.jl1_heard(m.name(),m.text());
+                store.log(&Event{src:Src::Jl1,ago_s:0,freq,slot,unread:true,id:0,x:0,y:0,pos:None,part:0,name:Buf::from(m.name()),text:Buf::from(m.text())});
             }
         }
         match self.tx {
@@ -62,6 +66,6 @@ impl Tool {
                 }
             }
         }
-        if !want && !app.jl1.busy {app.jl1_close();}
+        if !want && app.jl1.open && !app.jl1.busy {app.jl1_close();}
     }
 }

@@ -354,7 +354,7 @@ pub const ALL: [Dest; 75] = {
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 63] = [
+pub const MENU0: [(&[u8], Dest); 64] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -377,6 +377,7 @@ pub const MENU0: [(&[u8], Dest); 63] = [
     (&[4, 2, 1], Dest::Pages), // DEC-22
     (&[4, 5], Dest::Sub(4, 5)), // P2000 FLEX
     (&[4, 6], Dest::Sub(4, 6)),
+    (&[4, 7], Dest::Sub(4, 7)), // JL1 decoder
     (&[4, 6, 2], Dest::LocationCodes),
     (&[5, 9, 9], Dest::AutoReply),
     (&[5, 6, 6], Dest::SmartBeacon), // APRS-24.2

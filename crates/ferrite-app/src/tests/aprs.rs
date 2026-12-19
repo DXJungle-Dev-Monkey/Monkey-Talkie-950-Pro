@@ -1002,8 +1002,13 @@ fn aprs_mode_selector_off_tracker_on_kiss() {
     assert!(a.app.set.pocsag_on && !a.app.set.aprs_mode && !a.app.set.tracker);
     change(&mut a.app, &[5, 3], 1);
     a.tick();
+    // JL1 decoder after Pager, the same switch as 0 4 7 1
+    assert_eq!((shown(&a, &mut b), a.app.aprs_holder(), a.app.set.kiss_port), ("JL1".into(), Some(Holder::Jl1), 0));
+    assert!(a.app.set.jl1_on && !a.app.set.pocsag_on, "leaving Pager turns Decode off");
+    change(&mut a.app, &[5, 3], 1);
+    a.tick();
     assert_eq!((shown(&a, &mut b), a.app.aprs_holder(), a.app.set.kiss_port), ("Off".into(), None, 0));
-    assert!(!a.app.set.pocsag_on, "leaving Pager turns Decode off");
+    assert!(!a.app.set.jl1_on, "leaving JL1 turns the decoder off");
     assert_eq!(a.app.set.kiss_via, 1, "the port is kept");
     // A beacon mode of the user's own stays when leaving Tracker.
     a.app.set_aprs(AprsCfg { beacon: 3, ..*a.app.aprs_cfg() }); // every 2 min
@@ -1011,6 +1016,56 @@ fn aprs_mode_selector_off_tracker_on_kiss() {
     assert_eq!(a.app.aprs_cfg().beacon, 3, "already automatic: kept");
     change(&mut a.app, &[5, 3], 1);
     assert_eq!(a.app.aprs_cfg().beacon, 3);
+}
+
+/// JL1 decoder (0 4 7): a holder of slot C like Pager. On takes C from APRS mode with the raw route
+/// sent and the speaker derived-muted; off puts APRS back. The tool opens on C, sends despite a
+/// carrier, and closing it leaves the decoder running.
+#[test]
+fn jl1_decoder_holds_slot_c_like_pager() {
+    use crate::aprs::Holder;
+    let mut a = A::new();
+    for &c in b"PD1TWO" { a.app.set.callsign.push(c); }
+    a.app.set_aprs_select(2); // APRS mode
+    a.tick();
+    a.cmds();
+    a.app.set_jl1_decoder(true);
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Jl1));
+    assert!(a.app.jl1_decoder_on() && !a.app.set.aprs_mode && !a.app.set.pocsag_on);
+    assert_eq!(a.app.tuned_freq(APRS_SLOT), 43_475_000);
+    let cfg = a.app.tuned_cfg(APRS_SLOT);
+    assert_eq!((cfg.mode, cfg.narrow, cfg.squelch, cfg.busy), (0, false, 1, 0), "FM wide, no busy lockout");
+    assert_ne!(a.app.radio_mute() & (1 << APRS_SLOT), 0, "speaker muted, derived");
+    assert_ne!(a.app.watch_mask() & (1 << APRS_SLOT), 0, "C watched whatever Watch says");
+    assert!(a.cmds().contains(&RadioCmd::Jl1Slot(1 << APRS_SLOT)), "raw route on C");
+    // Pager and JL1 exclude each other, explicitly: Pager on turns JL1 off, and back.
+    a.app.set_pager(true);
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Pager));
+    assert!(!a.app.set.jl1_on);
+    a.cmds();
+    a.app.set_jl1_decoder(true);
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Jl1));
+    assert!(!a.app.set.pocsag_on);
+    // The tool is the decoder's front end on C; a carrier never refuses a send.
+    assert!(a.app.jl1_enter());
+    assert_eq!(a.app.jl1.slot, APRS_SLOT);
+    a.app.jl1.carrier = true;
+    assert!(a.app.jl1_request(crate::jl1::Kind::Cq), "no busy block");
+    a.app.jl1_finished(true);
+    a.app.jl1_close();
+    assert!(a.app.jl1_decoder_on(), "closing the tool leaves the decoder on");
+    // A background message: unseen, badge and the card's count.
+    a.app.jl1_heard(b"PD2XYZ", b"hello jungle");
+    assert_eq!((a.app.jl1.unseen, a.app.jl1.heard), (1, 1));
+    assert!(a.app.badge() >= 1);
+    // Off puts back what it replaced (Pager, from the second switch-on).
+    a.app.set_jl1_decoder(false);
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Pager));
+    assert_eq!(a.app.radio_mute() & (1 << APRS_SLOT), 0, "derived mute gone with the decoder");
 }
 
 /// MODE-5.1, DEC-20: Pager mode's C blocks home's strip as APRS's does: C active on the single + scope layout, no

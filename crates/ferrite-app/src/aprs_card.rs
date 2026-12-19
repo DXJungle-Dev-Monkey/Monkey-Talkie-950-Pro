@@ -161,6 +161,9 @@ impl App {
         if self.pager_on() && !ab {
             return Some(("Pager first", false)); // DEC-20.1: C's own name for it
         }
+        if self.jl1_decoder_on() && !ab {
+            return Some(("JL1 first", false));
+        }
         Some((crate::settings::APRS_SHARE.at(ab as usize), ab))
     }
 
@@ -226,6 +229,18 @@ impl App {
                 }
                 self.page_line(data, large, &mut line);
             }
+            Holder::Jl1 => {
+                if self.jl1.heard == 0 {
+                    right.set(b"None heard");
+                } else {
+                    let _ = uwrite!(right, "{} heard", self.jl1.heard);
+                }
+                if self.jl1.last_len == 0 {
+                    line.set(b"Listening - raw audio");
+                } else {
+                    let _ = uwrite!(line, "Last {}", Txt(&self.jl1.last[..self.jl1.last_len as usize]));
+                }
+            }
             Holder::Beacon => {
                 right = soon;
                 (countdown, right_warn) = (timed, next_warn);
@@ -253,7 +268,7 @@ impl App {
         let up_s = self.now / 1000;
         let mut rows = [Row::default(); 3];
         let mut rows_n = 0u8;
-        let rows_of = if large && holder != Holder::Pager { data.stations().min(3) } else { 0 };
+        let rows_of = if large && !matches!(holder, Holder::Pager | Holder::Jl1) { data.stations().min(3) } else { 0 };
         for s in (0..rows_of).filter_map(|i| data.station(i)).take_while(|s| since_boot(s, up_s)) {
             let r = &mut rows[rows_n as usize];
             r.call = s.call;
@@ -271,7 +286,7 @@ impl App {
         }
         // APRS-17.2.4: unread messages, the newest one's sender
         let (mut unread, mut unread_from) = (0u16, Buf::<10>::new());
-        let msgs_of = if large && holder != Holder::Pager { data.messages().min(32) } else { 0 };
+        let msgs_of = if large && !matches!(holder, Holder::Pager | Holder::Jl1) { data.messages().min(32) } else { 0 };
         for m in (0..msgs_of).filter_map(|i| data.message(i)).filter(|m| m.inbound && m.state == MsgState::Unread) {
             if unread == 0 {
                 unread_from = m.peer;
@@ -310,6 +325,15 @@ impl App {
             if self.pages_hidden > 0 {
                 let _ = uwrite!(fate, "{} hidden: empty or repeats", self.pages_hidden);
             }
+        }
+        if holder == Holder::Jl1 {
+            // Raw audio to the decoder, speaker muted; the power is C's own, for the tool's sends.
+            power = ["LOW", "MID", "HIGH"][self.slot(crate::aprs::APRS_SLOT).cfg().power as usize % 3];
+            (bottom_warn, fix_note) = (false, false);
+            bottom.set(b"Raw audio, speaker muted");
+            (unread, unread_from) = (self.jl1.unseen, Buf::new());
+            fate.clear();
+            fate_warn = false;
         }
         let next_timed = timed || next.as_bytes() == b"soon";
         Some(AprsCard {

@@ -689,6 +689,7 @@ impl App {
                 crate::aprs::Holder::Kiss => b"APRS KISS",
                 crate::aprs::Holder::Beacon => b"APRS Tracker",
                 crate::aprs::Holder::Pager => b"Pager", // DEC-20.1
+                crate::aprs::Holder::Jl1 => b"JL1 Decoder",
             });
         } else if lv.scanning {
             b.push(b"SCAN");

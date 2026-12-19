@@ -194,7 +194,7 @@ macro_rules! settings_fields {
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
             tx_hpf, preemph, rx_hpf, deemph, spk_gain, permit_vol, rx_gate,
             // Keep Ferrite's 0.9.15 fields in their original positions; DX Jungle fields append after them.
-            p2000_mode, p2000_freq, p2000_cap,
+            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq,
         } }
     };
 }
@@ -420,7 +420,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// KEY-7.7, DISP-15.8, DISP-15.9, SND-15, VOX-15.4, and 0.9.15's settings bytes after the talk permit. A test that
 /// cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + P2000_BYTES;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + P2000_BYTES + JL1_BYTES;
 
 /// VOX-15.4: Speaker mic gain, one byte after the audio filters.
 #[cfg(test)]
@@ -433,6 +433,10 @@ pub(crate) const BYTES_0915: usize = 2;
 /// DX Jungle: P2000 mode, frequency and capcode appended after Ferrite 0.9.15 settings.
 #[cfg(test)]
 pub(crate) const P2000_BYTES: usize = 1 + 4 + 4;
+
+/// DX Jungle: JL1 decoder on/off and frequency appended after the P2000 settings.
+#[cfg(test)]
+pub(crate) const JL1_BYTES: usize = 1 + 4;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -511,8 +515,8 @@ impl App {
         self.out.push(RadioCmd::Active(self.active));
         self.out.push(RadioCmd::Watch(self.watch_mask()));
         self.send_aprs_slot();
-        if self.mute != 0 {
-            self.send_mute(); // APRS-15.2: C muted in APRS mode
+        if self.radio_mute() != 0 {
+            self.send_mute(); // APRS-15.2: C muted in APRS mode; likewise the JL1 decoder's derived mute
         }
         self.c_settled();
         self.send_radio_settings();

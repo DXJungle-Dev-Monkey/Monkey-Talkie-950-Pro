@@ -448,7 +448,7 @@ fn pocsag_page_without_popups() {
 #[test]
 fn pager_card_ok_and_ptt_open_pages() {
     let mut r = Radio::new();
-    r.run("menu 0 5 3; press LEFT; expect text \"Pager\"; home; wait 1s");
+    r.run("menu 0 5 3; press LEFT; press LEFT; expect text \"Pager\"; home; wait 1s");
     while r.sim.app().active() != 2 {
         r.press(Key::Slot).wait(300);
     }
@@ -457,6 +457,20 @@ fn pager_card_ok_and_ptt_open_pages() {
     r.run("home; wait 500ms");
     r.run("down PTT; wait 300ms; expect screen \"Event log\"; up PTT");
     assert!(!r.sim.radio().live.tx.keyed, "no key-up on the pager slot");
+}
+
+/// JL1 decoder on slot C: OK and PTT there open the JL1 Tool; nothing keys. A and B stay normal.
+#[test]
+fn jl1_card_ok_and_ptt_open_tool() {
+    let mut r = Radio::new();
+    r.run("menu 0 4 7 1; press RIGHT; expect text \"On\"; home; wait 1s; expect text \"JL1 Decoder\"");
+    while r.sim.app().active() != 2 {
+        r.press(Key::Slot).wait(300);
+    }
+    r.expect_text("OK JL1 Tool");
+    r.run("down PTT; wait 300ms; expect screen \"JL1 Tool\"; expect text \"Decoder on C\"; up PTT");
+    assert!(!r.sim.radio().live.tx.keyed, "no key-up on the JL1 slot");
+    r.run("press BACK; wait 300ms; expect screen \"Home\"");
 }
 
 /// The crossband repeater refuses to start with both sides on one chip, and says why (XB-2).
