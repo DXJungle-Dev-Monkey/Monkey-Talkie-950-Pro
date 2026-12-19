@@ -13,6 +13,14 @@ VERSION_FILE = ROOT / "release" / "monkey-version.json"
 WORKSPACE_FILE = ROOT / "Cargo.toml"
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
+# Firmware editions the web flasher can offer. "stable" is the official latest
+# release; "jl1" is the JL1 Edition stable test build, published as a GitHub
+# prerelease so it never replaces the stable release.
+EDITIONS = {
+    "stable": {"channel": "stable", "label": "Monkey Talkie", "tag_prefix": "monkey-v"},
+    "jl1": {"channel": "stable-test", "label": "JL1 Edition (stable test)", "tag_prefix": "monkey-jl1-v"},
+}
+
 
 def versions():
     monkey = json.loads(VERSION_FILE.read_text(encoding="utf-8"))["monkey_talkie_version"]
@@ -38,6 +46,7 @@ def main():
     meta.add_argument("--firmware", type=Path, required=True)
     meta.add_argument("--commit", required=True)
     meta.add_argument("--output", type=Path, required=True)
+    meta.add_argument("--edition", choices=sorted(EDITIONS), default="stable")
     args = parser.parse_args()
     monkey, ferrite = versions()
 
@@ -55,8 +64,12 @@ def main():
     if not args.firmware.is_file():
         raise SystemExit(f"Firmware file not found: {args.firmware}")
     digest = hashlib.sha256(args.firmware.read_bytes()).hexdigest()
+    edition = EDITIONS[args.edition]
     document = {
         "format": "dxjungle-monkey-talkie-release-1",
+        "edition": args.edition,
+        "channel": edition["channel"],
+        "edition_label": edition["label"],
         "monkey_talkie_version": monkey,
         "ferrite_base_version": ferrite,
         "release_date_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
