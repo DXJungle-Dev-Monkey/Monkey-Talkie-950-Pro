@@ -1,12 +1,12 @@
 //! DX Jungle JL1 FM terminal -- MENU 0 3 9.
 use super::{Cx,Hints,View,shared::*};
-use crate::{App,Screen,hints,chan::ChannelStore,keys::{KeyEvent,Press}};
+use crate::{App,Screen,hints,chan::ChannelStore,jl1::Kind,keys::{KeyEvent,Press}};
 use ferrite_core::{keys::Key,jl1::MAX_TEXT};
 use ferrite_ui::{assets::*,gfx::*,panel::Panel,text::Buf,widgets as w};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Hash)]
 pub struct Jl1 {
-    page:u8, // 0 terminal; 1 choose; 2 message edit; 3 frequency entry
+    page:u8, // 0 terminal; 1 menu (1 log, 2 free text, 3 CQ, 4 QRV voice); 2 message edit; 3 frequency entry
     pick:u8,
     last:u8,
     tapped:u32,
@@ -32,7 +32,7 @@ impl View for Jl1 {
     }
     fn knob(self,app:&mut App,d:i32,_:&impl ChannelStore) {
         if app.jl1.busy {return;}
-        if self.page==1 {Self{pick:(self.pick as i32+d).rem_euclid(2) as u8,..self}.set(app);}
+        if self.page==1 {Self{pick:(self.pick as i32+d).rem_euclid(4) as u8,..self}.set(app);}
         if self.page==0 {
             let f=(app.jl1.freq as i64+1250*d as i64).clamp(0,u32::MAX as i64) as u32;
             app.jl1_freq(f);
@@ -51,11 +51,16 @@ impl View for Jl1 {
             (1,Key::Exit)=>Self::terminal().set(app),
             (1,Key::Up|Key::Left)=>self.knob(app,-1,st),
             (1,Key::Down|Key::Right)=>self.knob(app,1,st),
-            (1,Key::Digit(1))=>Self{pick:0,..self}.set(app),
-            (1,Key::Digit(2))=>Self{pick:1,..self}.set(app),
-            (1,Key::Menu) if self.pick==0=>{if app.jl1_request(true){Self::terminal().set(app);}}
-            (1,Key::Menu)=>Self{page:2,last:0,..self}.set(app),
-            (2,Key::Menu)=>{if app.jl1_request(false){Self::terminal().set(app);}}
+            (1,Key::Digit(d)) if (1..=4).contains(&d)=>Self{pick:d-1,..self}.set(app),
+            (1,Key::Menu) if self.pick==0=>{
+                // Event Log behind the tool: it stays open and decoding (jl1_kept), BACK returns here.
+                app.jl1.log_open=true;app.jl1.unseen=0;app.jl1.version=app.jl1.version.wrapping_add(1);
+                app.push_back();app.screen=Screen::Log(super::log::Log::jl1());
+            }
+            (1,Key::Menu) if self.pick==1=>Self{page:2,last:0,..self}.set(app),
+            (1,Key::Menu) if self.pick==2=>{if app.jl1_request(Kind::Cq){Self::terminal().set(app);}}
+            (1,Key::Menu)=>{if app.jl1_request(Kind::Qrv){Self::terminal().set(app);}}
+            (2,Key::Menu)=>{if app.jl1_request(Kind::Free){Self::terminal().set(app);}}
             (2,Key::Exit)=>{
                 if app.jl1.len>0 {app.jl1.len-=1;self.last=0;self.set(app);}
                 else {Self{page:1,..self}.set(app);}
@@ -84,7 +89,7 @@ impl View for Jl1 {
                 1=>hints!(UD "Select","OK" "Choose","BACK" "Back"),
                 2=>hints!("*" "ABC/123","#" "Space","OK" "Send"),
                 3=>hints!("0-9" "MHz","OK" "Set","BACK" "Del"),
-                _=>hints!("PTT" "Send","#" "Freq",LR "Tune"),
+                _=>hints!("PTT" "Menu","#" "Freq",LR "Tune"),
             }
         }
     }
@@ -107,15 +112,21 @@ impl View for Jl1 {
         let s=&app.jl1;
         ferrite_ui::canvas::banded(lcd,0,64,240,234,BG,|lcd|{
             if self.page==1 {
-                lcd.text4(8,86,b"Send to all stations",&UI_15B,TEXT,BG);
+                lcd.text4(8,86,b"JL1 actions",&UI_15B,TEXT,BG);
                 // Filled selection row, as every other list (screens/lists.rs):
                 // blue text alone is invisible in the night theme, where
-                // BLUE and TEXT are the same ink.
-                for (i,label,y) in [(0u8,&b"1  Callsign (CQ)"[..],113),(1,&b"2  Free text"[..],143)] {
-                    if self.pick==i { lcd.fill(0,y-19,240,28,BLUE); }
-                    lcd.text4(8,y,label,&UI_15B,if self.pick==i {BLUE_FG}else{TEXT},if self.pick==i {BLUE}else{BG});
+                // BLUE and TEXT are the same ink. TX items grey out while the
+                // channel is busy; the log always opens.
+                let items:[&[u8];4]=[b"1  Event log",b"2  Free text",b"3  CQ",b"4  QRV voice"];
+                for (i,label) in items.iter().enumerate() {
+                    let y=113+i as i32*30;
+                    let grey=s.carrier && i>0;
+                    if self.pick==i as u8 { lcd.fill(0,y-19,240,28,BLUE); }
+                    let fg=if self.pick==i as u8 {BLUE_FG}else if grey {DIM}else{TEXT};
+                    lcd.text4(8,y,label,&UI_15B,fg,if self.pick==i as u8 {BLUE}else{BG});
                 }
-                lcd.text4(8,179,app.set.callsign.as_bytes(),&UI_12,SUB,BG);
+                if s.carrier {lcd.text4(8,243,b"Channel busy",&UI_12B,AMBER,BG);}
+                lcd.text4(8,263,app.set.callsign.as_bytes(),&UI_12,SUB,BG);
             } else if self.page==2 {
                 lcd.text4(8,84,b"Free text - one packet",&UI_15B,TEXT,BG);
                 let mut b=Buf::<24>::new();
@@ -131,18 +142,20 @@ impl View for Jl1 {
                 if self.digits!=0 {lcd.text4(8,145,b.as_bytes(),&DIG_28,TEXT,BG);}
                 lcd.text4(8,179,b"VHF or UHF FM simplex",&UI_12,SUB,BG);
             } else {
-                if s.history[0].is_none(){lcd.text4(8,91,b"Waiting for JL1 messages...",&UI_12,DIM,BG);}
-                for (i,m) in s.history.iter().take(3).enumerate(){
-                    if let Some(m)=m {
-                        let y=72+(2-i) as i32*59;
-                        lcd.text4(8,y+13,w::fit(m.name(),&UI_12B,224),&UI_12B,BLUE,BG);
-                        super::log::wrap(lcd,8,y+29,224,y+59,m.text(),TEXT);
-                    }
+                // Minimal live screen: status and a count only. Message texts live in the Event
+                // Log (PTT menu, 1), so a received message costs no big redraw here.
+                let status:&[u8]=match s.status {1=>b"TX: sending...",2=>b"Sent (unconfirmed) - RX",3=>b"Stopped / refused - RX",_=>if s.carrier {b"Channel busy"}else{b"RX: listening"}};
+                lcd.text4(8,106,status,&UI_15B,if s.busy {RED}else if s.carrier {AMBER}else{TEXT},BG);
+                let mut b=Buf::<32>::new();
+                if s.unseen>0 {let _=ufmt::uwrite!(b,"{} new in Event log",s.unseen);}
+                else {let _=ufmt::uwrite!(b,"No new messages");}
+                lcd.text4(8,136,b.as_bytes(),&UI_12,SUB,BG);
+                lcd.text4(8,160,b"PTT: log / text / CQ / QRV",&UI_12,DIM,BG);
+                if s.len>0 {
+                    lcd.fill(0,250,240,1,LINE);
+                    lcd.text4(8,266,b"Draft:",&UI_12B,SUB,BG);
+                    lcd.text4(8,285,w::fit(&s.draft[..s.len as usize],&UI_12,224),&UI_12,SUB,BG);
                 }
-                lcd.fill(0,250,240,1,LINE);
-                let status:&[u8]=match s.status {1=>b"TX: sending...",2=>b"Sent (unconfirmed) - RX",3=>b"Stopped / refused - RX",_=>b"RX: listening"};
-                lcd.text4(8,266,status,&UI_12B,if s.busy {RED}else{TEXT},BG);
-                lcd.text4(8,285,w::fit(&s.draft[..s.len as usize],&UI_12,224),&UI_12,SUB,BG);
             }
         });
     }

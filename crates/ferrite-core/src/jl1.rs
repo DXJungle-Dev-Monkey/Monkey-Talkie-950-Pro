@@ -337,6 +337,8 @@ impl Rx {
         // SAFETY: all fields have a valid all-zero representation.
         unsafe { core::ptr::write_bytes(dst.as_mut_ptr(), 0, 1); }
     }
+    /// A packet is being received (sync locked, header or body in progress).
+    pub fn busy(&self)->bool {self.phase!=0}
     pub fn reset(&mut self) {self.ring=[0;2*(SYM+16)];self.at=0;self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.energy=0.0;self.used=0;self.index=0;self.have_first=false;}
     pub fn feed24(&mut self, data:&[i16], mut found:impl FnMut(&Packet)) {
         for &x in data {
@@ -351,17 +353,19 @@ impl Rx {
     }
     pub fn push(&mut self,x:i16,found:&mut impl FnMut(&Packet)) {
         if self.phase==0 {
-            // Running window energy: with the squelch shut the route is
-            // muted and near-silent, so the 320-tap correlation below --
-            // on the DSP interrupt, ahead of the UI -- is skipped entirely.
-            // While a signal is present it runs on every second sample;
-            // the peak can then be one sample late, well inside the
-            // 64-sample cyclic prefix the FFT window tolerates.
+            // Running window energy: with no signal the route is near-silent,
+            // so the 320-tap correlation below -- on the DSP interrupt, ahead
+            // of the UI -- is skipped entirely. While a signal is present it
+            // runs on EVERY sample: the correlation peak is only ~1 sample
+            // wide (score 0.455 at +-1 sample for a perfect signal, threshold
+            // 0.42), so correlating every second sample misses the peak
+            // whenever FM distortion drops it below ~0.92 -- the intermittent
+            // decode seen on hardware.
             let old=self.ring[(self.at+16)%(SYM+16)] as f32;
             self.energy=(self.energy+(x as f32)*(x as f32)-old*old).max(0.0);
             self.ring[self.at]=x; self.ring[self.at+SYM+16]=x; self.at=(self.at+1)%(SYM+16); self.count=self.count.saturating_add(1);
             if self.count<SYM {return;}
-            if self.energy<=10000.0 || self.count%2!=0 {
+            if self.energy<=10000.0 {
                 if self.peak>0.0 {self.age+=1;}
                 if self.age>=12 {self.lock();}
                 return;

@@ -957,7 +957,7 @@ impl Sim {
         let tuned = self.tuned.map(|t| t.map(|(s, _, _)| s));
         let toned = tuned.map(|t| t.is_some_and(|s| self.toned[s as usize % 10]));
         let aprs_arming = (0..2u8).find(|&n| self.held() && tuned[n as usize] == Some(C) && self.open[C as usize]);
-        let h = audioout::Home { tuned, toned, watch_audio: self.watch_audio(), hold: None, aprs_arming, monitor: self.monitor, user_mute: self.user_mute, user_off: self.user_off, active: self.active, si_on: self.bcast };
+        let h = audioout::Home { tuned, toned, watch_audio: self.watch_audio(), hold: None, aprs_arming, jl1_raw: None, monitor: self.monitor, user_mute: self.user_mute, user_off: self.user_off, active: self.active, si_on: self.bcast };
         let out = audioout::home(&h);
         for n in 0..2u8 {
             if self.tuned[n as usize].is_some() {
@@ -1481,3 +1481,4 @@ pub fn run_bytes(data: &[u8]) {
         }
     }
 }
+

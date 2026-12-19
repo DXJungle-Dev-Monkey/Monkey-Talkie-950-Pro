@@ -806,7 +806,9 @@ impl App {
     pub fn tuned_cfg(&self, s: u8) -> SlotCfg {
         let own = *self.slot(s).cfg();
         if self.jl1.open && s == self.jl1.slot {
-            return SlotCfg { mode: 0, narrow: false, power: own.power, squelch: own.squelch, busy: 1, ..SlotCfg::default() };
+            // Squelch level 1, not the slot's own: decoder audio is raw (no squelch gating), the
+            // squelch decision only feeds carrier/busy detection, so it must not inherit a high level.
+            return SlotCfg { mode: 0, narrow: false, power: own.power, squelch: 1, busy: 1, ..SlotCfg::default() };
         }
         if !self.aprs_slot(s) {
             return own;

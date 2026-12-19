@@ -16,6 +16,10 @@ pub struct Home {
     pub hold: Option<u8>,
     /// The APRS slot's chip from its first open reading (APRS-56.5), if any.
     pub aprs_arming: Option<u8>,
+    /// The JL1 tool's chip while it is open: raw decoder audio with no squelch gating at all. The JL1
+    /// preamble is 53 ms, shorter than any squelch decision, so the route stays open and the decoder's
+    /// own correlation decides; the speaker is unaffected.
+    pub jl1_raw: Option<u8>,
     /// Monitor latched (SQL-9), per slot.
     pub monitor: u8,
     /// Quick mute and off (HOME-15, HOME-15.1), per slot.
@@ -43,7 +47,7 @@ pub fn home(h: &Home) -> Out {
     let monitor_active = h.monitor & !(h.user_mute | h.user_off) & 1 << h.active != 0;
     let audio = if monitor_active { Some(h.active) } else { h.watch_audio };
     let audio_chip = audio.and_then(heard_chip).filter(|&n| monitor_active || h.toned[n as usize]);
-    let decode_chip = audio_chip.or(h.hold).or(h.aprs_arming).filter(|_| !h.si_on || audio_chip.is_some());
+    let decode_chip = audio_chip.or(h.jl1_raw).or(h.hold).or(h.aprs_arming).filter(|_| !h.si_on || audio_chip.is_some());
     Out { audio_chip, decode_chip }
 }
 
@@ -115,6 +119,13 @@ mod tests {
     fn decoder_audio_remains_open_while_slot_is_user_muted() {
         let o = home(&Home { hold: Some(2), user_mute: 1 << 2, ..h() });
         assert_eq!(o, Out { audio_chip: None, decode_chip: Some(2) });
+    }
+
+    /// JL1 raw: the decoder route is open with nothing heard and no squelch decision, but not beside the broadcast.
+    #[test]
+    fn jl1_raw_decoder_route() {
+        assert_eq!(home(&Home { jl1_raw: Some(1), ..h() }), Out { audio_chip: None, decode_chip: Some(1) });
+        assert_eq!(home(&Home { jl1_raw: Some(1), si_on: true, ..h() }).decode_chip, None);
     }
 
     /// BCR-24: the speaker for a slot or the broadcast heard, never with the path muted.

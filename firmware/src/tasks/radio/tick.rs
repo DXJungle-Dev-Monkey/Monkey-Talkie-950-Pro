@@ -294,7 +294,7 @@ impl Radio {
             // SQL-18.5: this reading counts for the time since the last (10 ms in watch or scan, 50 ms alone)
             let dt = now.wrapping_sub(self.sq_at[n as usize]).min(1000) as u16;
             self.sq_at[n as usize] = now;
-            let fast = self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || aprs;
+            let fast = self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || aprs || self.jl1_slots & 1 << s != 0;
             let decided = match soft {
                 Some(regs) => {
                     #[cfg(feature = "bench")]
@@ -505,7 +505,12 @@ impl Radio {
         // APRS-56.5: and the APRS slot's chip from its first open reading, before the slot opens (the capture starts
         // then too): muted until the watch picked it, the decoder lost a packet's first 40-50 ms of flags.
         let aprs_arming = (0..2u8).find(|&n| {
-            listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| (self.aprs_slots | self.jl1_slots) & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
+            listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.aprs_slots & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
+        });
+        // JL1 raw: while the tool is open its chip feeds the decoder unconditionally (no squelch
+        // decision in the path); squelch/carrier state is still tracked for busy lockout and the UI.
+        let jl1_raw = (0..2u8).find(|&n| {
+            listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.jl1_slots & 1 << s != 0)
         });
         let home = ferrite_core::audioout::Home {
             tuned: self.tuned.map(|t| t.map(|(s, _)| s)),
@@ -513,6 +518,7 @@ impl Radio {
             watch_audio: out.audio,
             hold: out.hold,
             aprs_arming,
+            jl1_raw,
             monitor: self.monitor,
             user_mute: self.user_mute,
             user_off: self.user_off,

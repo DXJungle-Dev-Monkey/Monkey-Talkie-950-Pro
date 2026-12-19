@@ -16,10 +16,10 @@ impl Tool {
     }
     #[inline(never)]
     pub fn poll(&mut self,app:&mut App,store:&Store,live:&LiveAll,now:u32) {
-        if app.jl1.open && !app.jl1_screen() {
+        if app.jl1.open && !app.jl1_kept() {
             if app.jl1.busy {app.jl1.stop=true;}else{app.jl1_close();}
         }
-        let want=app.jl1.open && app.jl1_screen();
+        let want=app.jl1.open && app.jl1_kept();
         let freq=app.jl1.freq;
         if self.on!=want || want && self.freq!=freq {
             while JL1_RX.try_receive().is_ok() {}
@@ -27,7 +27,7 @@ impl Tool {
         }
         while let Ok(m)=JL1_RX.try_receive() {
             if want && self.on && self.freq==freq && !app.jl1.busy {
-                app.jl1_heard(m);
+                app.jl1_heard();
                 store.log(&Event{src:Src::Jl1,ago_s:0,freq,slot:app.jl1.slot,unread:true,id:0,x:0,y:0,pos:None,part:0,name:Buf::from(m.name()),text:Buf::from(m.text())});
             }
         }

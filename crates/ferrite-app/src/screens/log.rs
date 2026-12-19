@@ -42,6 +42,12 @@ impl Log {
         Log { filter: i as u8 + 1, ..Log::new() }
     }
 
+    /// The log on its JL1 filter, opened from the JL1 tool's menu.
+    pub fn jl1() -> Self {
+        let i = Src::ALL.iter().position(|&s| s == Src::Jl1).unwrap_or(0);
+        Log { filter: i as u8 + 1, ..Log::new() }
+    }
+
     /// Pick the source that the app is actively decoding when the log opens. Manual left/right filtering remains
     /// local to this Log screen and is not changed while the user is browsing it.
     pub fn for_active_decoder(app: &App) -> Self {
@@ -78,6 +84,8 @@ impl View for Log {
     }
 
     fn options(self, app: &mut App) -> bool {
+        // Behind the JL1 tool the log options screen would close the tool; keep reading instead.
+        if app.jl1.open { return true; }
         app.open_screen(Of::Log.screen());
         true
     }
@@ -112,8 +120,8 @@ impl View for Log {
                 }
                 app.screen = Screen::Log(Log { detail: true, ..self });
             }
-            // INBOX-10: Go
-            (Key::Hash, Short) => match sel {
+            // INBOX-10: Go (never while the JL1 overlay holds the slot: it would retune it)
+            (Key::Hash, Short) if !app.jl1.open => match sel {
                 Some(e) if e.freq != 0 => app.go_freq(e.freq),
                 _ => {}
             },
@@ -528,3 +536,4 @@ mod tests {
         }
     }
 }
+

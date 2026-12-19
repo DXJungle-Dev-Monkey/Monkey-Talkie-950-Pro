@@ -383,7 +383,7 @@ impl Radio {
         let xb = xb || self.fsk.is_some();
         // APRS-56.5: the APRS slot's squelch read every tick (10 ms), not every poll (50 ms): a packet's flags may last
         // only 100 ms
-        set.count_ones() > 1 || self.aprs_slots != 0 || self.scans.iter().any(|s| s.running()) || self.path.keyed().is_some() || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb
+        set.count_ones() > 1 || self.aprs_slots != 0 || self.jl1_slots != 0 || self.scans.iter().any(|s| s.running()) || self.path.keyed().is_some() || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb
     }
 
     /// A slot's setting from the UI; the chip it is on retunes on the next tick.
@@ -556,3 +556,4 @@ impl Radio {
         }
     }
 }
+

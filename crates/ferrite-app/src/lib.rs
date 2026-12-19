@@ -1417,7 +1417,8 @@ impl App {
             // KEY-7: from any screen; works locked too (KEY-14.1, KEY-14.2). Each screen says what PTT does there. PTT B keys
             // slot B; PTT A and the side connector's key the active slot (decision 77, as nicFW).
             // JL1 PTT is a UI action, never voice nor pager/ACARS compose.
-            if self.jl1_screen() || self.jl1.busy {
+            if self.jl1.open || self.jl1.busy {
+                // Also behind the tool's Event Log view: PTT there must never key voice on the overlay.
                 if self.jl1_screen() && !self.locked() { self.screen.ptt(self, true); }
                 return;
             }
@@ -1583,6 +1584,10 @@ impl App {
             self.show_toast(b"Watch off", b"HF needs the relay", false); // WATCH-11.2
         }
         (self.rx_mask, self.scan_mask, self.relay_mask) = (rx, scan, relay);
+        if self.jl1.open {
+            let carrier = live.slots[self.jl1.slot as usize % SLOTS].carrier;
+            if carrier != self.jl1.carrier { self.jl1.carrier = carrier; self.jl1.version = self.jl1.version.wrapping_add(1); }
+        }
         if let Some(t) = self.toast.filter(|t| after(now, t.until)) {
             self.toast = None;
             self.drawn.popup_gone |= t.center;
