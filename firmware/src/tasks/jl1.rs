@@ -14,6 +14,7 @@ impl Tool {
     pub fn due(&self,app:&App)->bool {
         app.jl1.open || self.on || !matches!(self.tx,Tx::Idle) || !JL1_RX.is_empty()
     }
+    #[inline(never)]
     pub fn poll(&mut self,app:&mut App,store:&Store,live:&LiveAll,now:u32) {
         if app.jl1.open && !app.jl1_screen() {
             if app.jl1.busy {app.jl1.stop=true;}else{app.jl1_close();}

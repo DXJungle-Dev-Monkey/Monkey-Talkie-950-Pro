@@ -10,6 +10,10 @@ pub const SYM: usize = 320;
 const N: usize = 256;
 const CP: usize = 64;
 const MAX_CODE: usize = 8400;
+// Each soft metric is -30..30: six signed bits preserve the full precision.
+// Four metrics occupy three bytes; one guard byte permits the last read.
+const LLR_BYTES: usize = (MAX_CODE * 6 + 7) / 8 + 1;
+const TX_CODE_BYTES: usize = (MAX_TX * 16 + 152 + 7) / 8;
 const TRACE: usize = 48;
 const FIRST: usize = 11;
 const CARRIERS: usize = 43;
@@ -167,14 +171,34 @@ fn header(n: usize, speed:u8)->[u8;5] {
     let mut h=[0x4a,(speed<<6)|((n>>6) as u8),(n as u8&63)<<2,0,0];
     let c=crc16(&h[..3]); h[3..].copy_from_slice(&c.to_be_bytes()); h
 }
+// The convolutional encoder emits actual bits; storing eight per byte
+// cuts the interrupt future's footprint without changing the waveform.
 fn encode(b:&[u8],out:&mut [u8]) {
     out.fill(0); let mut state=0u8;
     for i in 0..b.len()*8+6 {
         let bit=if i<b.len()*8 {(b[i/8]>>(7-i%8))&1} else {0};
         let reg=(bit<<6)|state;
-        out[2*i]=parity(reg&0o133); out[2*i+1]=parity(reg&0o171);
+        let j=2*i;
+        out[j/8]|=parity(reg&0o133)<<(j%8);
+        out[(j+1)/8]|=parity(reg&0o171)<<((j+1)%8);
         state=reg>>1;
     }
+}
+fn code_bit(code:&[u8],i:usize)->u8 { (code[i/8]>>(i%8))&1 }
+fn llr_put(p:&mut [u8],i:usize,v:i8) {
+    let bit=6*i;
+    let j=bit/8;
+    let sh=bit%8;
+    let w=u16::from_le_bytes([p[j],p[j+1]]);
+    let w=(w & !(0x3fu16<<sh)) | (((v as u8 as u16)&63)<<sh);
+    let b=w.to_le_bytes(); p[j]=b[0]; p[j+1]=b[1];
+}
+fn llr_get(p:&[u8],i:usize)->i16 {
+    let bit=6*i;
+    let j=bit/8;
+    let w=u16::from_le_bytes([p[j],p[j+1]]);
+    let v=((w>>(bit%8))&63) as i16;
+    if v>=32 {v-64}else{v}
 }
 #[derive(Clone,Copy,Default)]
 struct C {r:f32,i:f32}
@@ -215,18 +239,20 @@ fn map(bits:&[u8], speed:u8)->C {
 /// One bounded, streaming FM transmission at 12 kHz (normal QPSK).
 /// The DAC adapter interpolates to 48 kHz. Includes a 300 ms key-up guard.
 pub struct Tx {
-    h:[u8;105], code:[u8;MAX_TX*16+152], rows:usize,
+    h:[u8;14], code:[u8;TX_CODE_BYTES], rows:usize,
     buf:[i16;SYM], pos:usize, total:usize, sym:usize, n:usize,
 }
 impl Tx {
+    #[inline(never)]
     pub fn new<const CAP: usize>(p:&Packet<CAP>)->Option<Self> {
         let n=p.len as usize;
         if n==0 || n>MAX_TX || n>CAP {return None;}
-        let mut h=[0;105]; encode(&header(n,1),&mut h);
-        let mut code=[0;MAX_TX*16+152]; encode(p.data(),&mut code);
+        let mut h=[0;14]; encode(&header(n,1),&mut h);
+        let mut code=[0;TX_CODE_BYTES]; encode(p.data(),&mut code);
         let rows=symbols(n,1)*2;
         Some(Self {h,code,rows,buf:[0;SYM],pos:0,total:3600+GUARD+(5+symbols(n,1))*SYM,sym:usize::MAX,n})
     }
+    #[inline(never)]
     fn make(&mut self,s:usize) {
         let mut a=[C::default();N];
         for i in 0..CARRIERS {
@@ -238,7 +264,7 @@ impl Tx {
                 if i%6==0 { C{r:pilot(s-2,i),i:0.0} }
                 else {
                     let k=(sy*DATA+i-i/6-1)*(1usize<<speed);
-                    let mut b=[0;4]; for (j,v) in b.iter_mut().enumerate().take(1usize<<speed) { *v=code[perm(k+j,rows)]^scramble(k+j); }
+                    let mut b=[0;4]; for (j,v) in b.iter_mut().enumerate().take(1usize<<speed) { *v=code_bit(code,perm(k+j,rows))^scramble(k+j); }
                     map(&b,speed)
                 }
             };
@@ -264,13 +290,13 @@ impl Tx {
 }
 // Soft Viterbi with bounded traceback; after a sufficiently long traceback the
 // survivor paths converge. The final 48 bits are traced from terminated state 0.
-fn viterbi(llr:&[i8],bytes:&mut [u8]) {
+fn viterbi(llr:&[u8],bytes:&mut [u8]) {
     let steps=bytes.len()*8+6;
     let mut hist=[0u64;TRACE]; let mut metric=[-30000i16;64]; metric[0]=0;
     let mut next=[0i16;64]; bytes.fill(0);
     for t in 0..steps {
         let mut choices=0u64;
-        let l0=llr[t*2] as i16; let l1=llr[t*2+1] as i16;
+        let l0=llr_get(llr,t*2); let l1=llr_get(llr,t*2+1);
         for (target,m) in next.iter_mut().enumerate() {
             let mut best=-32000; let mut pick=0;
             for k in 0..2 {
@@ -300,13 +326,13 @@ fn viterbi(llr:&[i8],bytes:&mut [u8]) {
 pub struct Rx {
     ring:[i16;2*(SYM+16)], at:usize, count:usize, peak:f32, age:u8,
     buf:[i16;SYM], used:usize, phase:u8, index:usize, speed:u8, len:usize,
-    llr:[i8;MAX_CODE], first:i16, have_first:bool,
+    llr:[u8;LLR_BYTES], first:i16, have_first:bool,
 }
 impl Rx {
-    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;MAX_CODE],first:0,have_first:false}}
+    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;LLR_BYTES],first:0,have_first:false}}
     /// Initialize directly in the shared decoder slot. Every field is an integer,
     /// float, bool or array thereof; zero is valid for each (including padding).
-    /// Avoid a 10 KB temporary on the DSP interrupt's stack.
+    /// Avoid a large temporary on the DSP interrupt's stack.
     pub fn init_in(dst: &mut core::mem::MaybeUninit<Self>) {
         // SAFETY: all fields have a valid all-zero representation.
         unsafe { core::ptr::write_bytes(dst.as_mut_ptr(), 0, 1); }
@@ -331,7 +357,7 @@ impl Rx {
             if score>0.42 && score>self.peak {self.peak=score;self.age=0;}
             else if self.peak>0.0 {self.age+=1;}
             if self.age>=12 {
-                self.phase=1; self.index=0; self.used=self.age as usize; self.llr[..105].fill(0);
+                self.phase=1; self.index=0; self.used=self.age as usize; self.llr[..80].fill(0);
                 for i in 0..self.used {self.buf[i]=self.ring[(self.at+SYM+16-self.used+i)%(SYM+16)];}
                 self.peak=0.0;self.age=0;
             }
@@ -376,7 +402,7 @@ impl Rx {
             let rows=syms*(1usize<<speed);
             for (j,&v) in llr.iter().enumerate().take(1usize<<speed) {
                 let at=perm(k+j,rows);
-                self.llr[at]=((v*20.0).clamp(-30.0,30.0) as i8)*if scramble(k+j)!=0 {-1}else{1};
+                llr_put(&mut self.llr,at,((v*20.0).clamp(-30.0,30.0) as i8)*if scramble(k+j)!=0 {-1}else{1});
             }
         }
     }
@@ -494,3 +520,20 @@ static P2: [f32; 320] = [
     9.15156842e-01, 2.25500443e+00, -9.65564033e-01, -3.46755979e+00, -1.31793442e+00, 2.73374944e+00, 3.34832142e+00, 1.24058796e-01,
 ];
 const P2_ENERGY: f32 = 2.35193539e+04;
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    #[test]
+    fn packed_soft_metrics_preserve_every_value_and_neighbor() {
+        let mut p = [0u8; LLR_BYTES];
+        for i in 0..MAX_CODE {
+            llr_put(&mut p, i, (i % 61) as i8 - 30);
+        }
+        for i in 0..MAX_CODE {
+            assert_eq!(llr_get(&p, i), (i % 61) as i16 - 30);
+        }
+        assert!(core::mem::size_of::<Rx>() <= 8500);
+        assert!(core::mem::size_of::<Tx>() <= 1024);
+    }
+}
