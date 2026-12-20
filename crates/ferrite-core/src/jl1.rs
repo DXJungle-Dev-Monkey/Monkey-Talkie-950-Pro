@@ -324,12 +324,12 @@ fn viterbi(llr:&[u8],bytes:&mut [u8]) {
 /// Streaming sync by normalized correlation with the known second preamble.
 /// No CFO correction: this implementation is for demodulated FM audio only.
 pub struct Rx {
-    ring:[i16;2*(SYM+16)], at:usize, count:usize, peak:f32, age:u8, energy:f32,
+    ring:[i16;2*(SYM+16)], at:usize, count:usize, peak:f32, age:u8, energy:i64, screens:u32, fulls:u32,
     buf:[i16;SYM], used:usize, phase:u8, index:usize, speed:u8, len:usize,
     llr:[u8;LLR_BYTES], first:i16, have_first:bool,
 }
 impl Rx {
-    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,energy:0.0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;LLR_BYTES],first:0,have_first:false}}
+    pub const fn new()->Self {Self{ring:[0;2*(SYM+16)],at:0,count:0,peak:0.0,age:0,energy:0,screens:0,fulls:0,buf:[0;SYM],used:0,phase:0,index:0,speed:0,len:0,llr:[0;LLR_BYTES],first:0,have_first:false}}
     /// Initialize directly in the shared decoder slot. Every field is an integer,
     /// float, bool or array thereof; zero is valid for each (including padding).
     /// Avoid a large temporary on the DSP interrupt's stack.
@@ -339,7 +339,10 @@ impl Rx {
     }
     /// A packet is being received (sync locked, header or body in progress).
     pub fn busy(&self)->bool {self.phase!=0}
-    pub fn reset(&mut self) {self.ring=[0;2*(SYM+16)];self.at=0;self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.energy=0.0;self.used=0;self.index=0;self.have_first=false;}
+    /// Sync-search work done: (screen correlations, full correlations).
+    /// In noise the second number stays near zero; that is the point.
+    pub fn correlations(&self)->(u32,u32) {(self.screens,self.fulls)}
+    pub fn reset(&mut self) {self.ring=[0;2*(SYM+16)];self.at=0;self.phase=0;self.peak=0.0;self.age=0;self.count=0;self.energy=0;self.used=0;self.index=0;self.have_first=false;}
     pub fn feed24(&mut self, data:&[i16], mut found:impl FnMut(&Packet)) {
         for &x in data {
             if self.have_first {self.have_first=false;self.push(((x as i32+self.first as i32)/2) as i16,&mut found);}
@@ -353,31 +356,60 @@ impl Rx {
     }
     pub fn push(&mut self,x:i16,found:&mut impl FnMut(&Packet)) {
         if self.phase==0 {
-            // Running window energy: with no signal the route is near-silent,
-            // so the 320-tap correlation below -- on the DSP interrupt, ahead
-            // of the UI -- is skipped entirely. While a signal is present it
-            // runs on EVERY sample: the correlation peak is only ~1 sample
-            // wide (score 0.455 at +-1 sample for a perfect signal, threshold
+            // Running window energy (exact integer, no float drift): only a
+            // silence gate. Raw FM noise is far above it, so in noise the
+            // correlation below still runs -- cheaply, see there. It runs on
+            // EVERY sample: the correlation peak is only ~1 sample wide
+            // (score 0.455 at +-1 sample for a perfect signal, threshold
             // 0.42), so correlating every second sample misses the peak
             // whenever FM distortion drops it below ~0.92 -- the intermittent
             // decode seen on hardware.
-            let old=self.ring[(self.at+16)%(SYM+16)] as f32;
-            self.energy=(self.energy+(x as f32)*(x as f32)-old*old).max(0.0);
+            let old=self.ring[(self.at+16)%(SYM+16)] as i64;
+            self.energy=(self.energy+(x as i64)*(x as i64)-old*old).max(0);
             self.ring[self.at]=x; self.ring[self.at+SYM+16]=x; self.at=(self.at+1)%(SYM+16); self.count=self.count.saturating_add(1);
             if self.count<SYM {return;}
-            if self.energy<=10000.0 {
+            if self.energy<=10000 {
                 if self.peak>0.0 {self.age+=1;}
                 if self.age>=12 {self.lock();}
                 return;
             }
+            // Two-stage integer correlation. The old code ran a 320-tap f32
+            // correlation (with a float conversion per tap) on every sample;
+            // raw FM noise is far above the silence gate, so it ran
+            // continuously on the DSP task and starved the UI, worst at the
+            // 24 MHz low-power clock. Now a 160-tap integer screen (every
+            // second tap of the quantized template) runs per sample and the
+            // full 320-tap integer correlation only when the screen passes.
+            // The screen still runs on EVERY sample -- the peak is ~1 sample
+            // wide, so sampling positions must not be skipped -- and its
+            // threshold sits far below the worst screen score of any
+            // lockable signal (simulated: >= 0.29 whenever the full score
+            // reaches 0.42, under noise/clipping/emphasis), while noise
+            // essentially never passes it. The full score and the 0.42 lock
+            // threshold are unchanged (quantization moves the score by
+            // < 0.002 in simulation).
+            self.screens=self.screens.wrapping_add(1);
             let start=(self.at+16)%(SYM+16);
-            let mut dot=0f32;
-            for (i,&v) in P2.iter().enumerate() {
-                dot+=self.ring[start+i] as f32*v;
+            let w=&self.ring[start..start+SYM];
+            let mut dot=0i32;
+            for (i,&q) in Q2.iter().step_by(2).enumerate() {
+                dot+=w[2*i] as i32*q as i32;
             }
-            let score=dot*dot/(self.energy*P2_ENERGY);
-            if score>0.42 && score>self.peak {self.peak=score;self.age=0;}
-            else if self.peak>0.0 {self.age+=1;}
+            // Screen score uses the whole window's energy: the screened
+            // taps hold about half of it, so 0.09 here is a 0.18 screen
+            // score. One float compare per sample, no per-tap conversion.
+            let d=dot as f32;
+            if d*d>0.09*(self.energy as f32)*Q2_SUB_ENERGY {
+                self.fulls=self.fulls.wrapping_add(1);
+                let mut dot=0i32;
+                for (i,&q) in Q2.iter().enumerate() {
+                    dot+=w[i] as i32*q as i32;
+                }
+                let d=dot as f32;
+                let score=d*d/((self.energy as f32)*Q2_ENERGY);
+                if score>0.42 && score>self.peak {self.peak=score;self.age=0;}
+                else if self.peak>0.0 {self.age+=1;}
+            } else if self.peak>0.0 {self.age+=1;}
             if self.age>=12 {self.lock();}
             return;
         }
@@ -495,49 +527,33 @@ static SIN: [f32; 256] = [
     -3.82683432e-01, -3.59895037e-01, -3.36889853e-01, -3.13681740e-01, -2.90284677e-01, -2.66712757e-01, -2.42980180e-01, -2.19101240e-01,
     -1.95090322e-01, -1.70961889e-01, -1.46730474e-01, -1.22410675e-01, -9.80171403e-02, -7.35645636e-02, -4.90676743e-02, -2.45412285e-02,
 ];
-static P2: [f32; 320] = [
-    2.00000000e+00, 4.89286616e-01, -3.04804131e+00, -3.50355919e+00, -3.11680525e-01, 2.11175047e+00, 7.62781312e-01, -1.93138435e+00,
-    -1.77237701e+00, 1.29426085e+00, 3.15295012e+00, 1.19386441e+00, -2.10786788e+00, -2.46288839e+00, 4.58476216e-01, 2.27374394e+00,
-    -7.02306605e-01, -6.35009208e+00, -8.14505430e+00, -1.91185136e+00, 9.15363979e+00, 1.66030782e+01, 1.42201791e+01, 3.72051511e+00,
-    -6.85661218e+00, -1.05113122e+01, -7.18803278e+00, -2.56841902e+00, -1.53107256e+00, -3.52530401e+00, -4.50355242e+00, -2.36490346e+00,
-    8.28427125e-01, 2.02839652e+00, 1.13119215e+00, 6.21494960e-01, 1.94240221e+00, 3.73331353e+00, 4.00322956e+00, 2.80332078e+00,
-    1.75301466e+00, 1.60625382e+00, 1.56932053e+00, 9.06725503e-01, -1.64739740e-01, -1.62244416e+00, -4.22038408e+00, -7.56156358e+00,
-    -8.52394525e+00, -3.92944298e+00, 4.56318712e+00, 1.02003969e+01, 7.74996599e+00, -1.98899404e-01, -5.59415716e+00, -3.94289280e+00,
-    9.15156842e-01, 2.25500443e+00, -9.65564033e-01, -3.46755979e+00, -1.31793442e+00, 2.73374944e+00, 3.34832142e+00, 1.24058796e-01,
-    -2.00000000e+00, 1.24058796e-01, 3.34832142e+00, 2.73374944e+00, -1.31793442e+00, -3.46755979e+00, -9.65564033e-01, 2.25500443e+00,
-    9.15156842e-01, -3.94289280e+00, -5.59415716e+00, -1.98899404e-01, 7.74996599e+00, 1.02003969e+01, 4.56318712e+00, -3.92944298e+00,
-    -8.52394525e+00, -7.56156358e+00, -4.22038408e+00, -1.62244416e+00, -1.64739740e-01, 9.06725503e-01, 1.56932053e+00, 1.60625382e+00,
-    1.75301466e+00, 2.80332078e+00, 4.00322956e+00, 3.73331353e+00, 1.94240221e+00, 6.21494960e-01, 1.13119215e+00, 2.02839652e+00,
-    8.28427125e-01, -2.36490346e+00, -4.50355242e+00, -3.52530401e+00, -1.53107256e+00, -2.56841902e+00, -7.18803278e+00, -1.05113122e+01,
-    -6.85661218e+00, 3.72051511e+00, 1.42201791e+01, 1.66030782e+01, 9.15363979e+00, -1.91185136e+00, -8.14505430e+00, -6.35009208e+00,
-    -7.02306605e-01, 2.27374394e+00, 4.58476216e-01, -2.46288839e+00, -2.10786788e+00, 1.19386441e+00, 3.15295012e+00, 1.29426085e+00,
-    -1.77237701e+00, -1.93138435e+00, 7.62781312e-01, 2.11175047e+00, -3.11680525e-01, -3.50355919e+00, -3.04804131e+00, 4.89286616e-01,
-    2.00000000e+00, -8.82483131e-01, -3.73279099e+00, -9.59724527e-01, 5.87240310e+00, 8.73547192e+00, 2.99659337e+00, -6.17496188e+00,
-    -9.61865925e+00, -4.96703153e+00, 1.42215443e+00, 3.26672141e+00, 1.66330602e+00, 1.64844882e+00, 4.11702123e+00, 5.02962179e+00,
-    2.35916085e+00, -3.28414868e-01, 6.42878048e-01, 2.96623182e+00, 1.49811711e+00, -3.55726270e+00, -6.11970079e+00, -3.19927636e+00,
-    -2.04855280e-01, -3.47506592e+00, -9.96779223e+00, -1.02069622e+01, -2.31520968e+00, 3.07093811e+00, -2.97753877e+00, -1.19725061e+01,
-    -4.82842712e+00, 2.29153015e+01, 4.91006251e+01, 4.55168296e+01, 9.90388003e+00, -2.89304025e+01, -4.06463189e+01, -2.37706291e+01,
-    -2.69154720e+00, 2.23471933e+00, -5.46904036e+00, -9.21793783e+00, -2.48701716e+00, 5.63372133e+00, 5.63515950e+00, 2.95104044e-01,
-    -1.13290899e+00, 3.50208276e+00, 7.33026343e+00, 5.19598167e+00, 6.94595875e-01, 2.26421118e-01, 3.75502217e+00, 5.47324300e+00,
-    2.47587942e+00, -1.36045545e+00, -1.18645830e+00, 2.18749897e+00, 3.75721185e+00, 8.35410853e-01, -4.44492838e+00, -8.57733154e+00,
-    -1.00000000e+01, -8.57733154e+00, -4.44492838e+00, 8.35410853e-01, 3.75721185e+00, 2.18749897e+00, -1.18645830e+00, -1.36045545e+00,
-    2.47587942e+00, 5.47324300e+00, 3.75502217e+00, 2.26421118e-01, 6.94595875e-01, 5.19598167e+00, 7.33026343e+00, 3.50208276e+00,
-    -1.13290899e+00, 2.95104044e-01, 5.63515950e+00, 5.63372133e+00, -2.48701716e+00, -9.21793783e+00, -5.46904036e+00, 2.23471933e+00,
-    -2.69154720e+00, -2.37706291e+01, -4.06463189e+01, -2.89304025e+01, 9.90388003e+00, 4.55168296e+01, 4.91006251e+01, 2.29153015e+01,
-    -4.82842712e+00, -1.19725061e+01, -2.97753877e+00, 3.07093811e+00, -2.31520968e+00, -1.02069622e+01, -9.96779223e+00, -3.47506592e+00,
-    -2.04855280e-01, -3.19927636e+00, -6.11970079e+00, -3.55726270e+00, 1.49811711e+00, 2.96623182e+00, 6.42878048e-01, -3.28414868e-01,
-    2.35916085e+00, 5.02962179e+00, 4.11702123e+00, 1.64844882e+00, 1.66330602e+00, 3.26672141e+00, 1.42215443e+00, -4.96703153e+00,
-    -9.61865925e+00, -6.17496188e+00, 2.99659337e+00, 8.73547192e+00, 5.87240310e+00, -9.59724527e-01, -3.73279099e+00, -8.82483131e-01,
-    2.00000000e+00, 4.89286616e-01, -3.04804131e+00, -3.50355919e+00, -3.11680525e-01, 2.11175047e+00, 7.62781312e-01, -1.93138435e+00,
-    -1.77237701e+00, 1.29426085e+00, 3.15295012e+00, 1.19386441e+00, -2.10786788e+00, -2.46288839e+00, 4.58476216e-01, 2.27374394e+00,
-    -7.02306605e-01, -6.35009208e+00, -8.14505430e+00, -1.91185136e+00, 9.15363979e+00, 1.66030782e+01, 1.42201791e+01, 3.72051511e+00,
-    -6.85661218e+00, -1.05113122e+01, -7.18803278e+00, -2.56841902e+00, -1.53107256e+00, -3.52530401e+00, -4.50355242e+00, -2.36490346e+00,
-    8.28427125e-01, 2.02839652e+00, 1.13119215e+00, 6.21494960e-01, 1.94240221e+00, 3.73331353e+00, 4.00322956e+00, 2.80332078e+00,
-    1.75301466e+00, 1.60625382e+00, 1.56932053e+00, 9.06725503e-01, -1.64739740e-01, -1.62244416e+00, -4.22038408e+00, -7.56156358e+00,
-    -8.52394525e+00, -3.92944298e+00, 4.56318712e+00, 1.02003969e+01, 7.74996599e+00, -1.98899404e-01, -5.59415716e+00, -3.94289280e+00,
-    9.15156842e-01, 2.25500443e+00, -9.65564033e-01, -3.46755979e+00, -1.31793442e+00, 2.73374944e+00, 3.34832142e+00, 1.24058796e-01,
+// The second preamble's waveform, quantized x2 to i8 for integer
+// correlation (values -81..98). Named static: DSP-task data stays in
+// Ferrite's zero-wait flash.
+static Q2: [i8; 320] = [
+    4, 1, -6, -7, -1, 4, 2, -4, -4, 3, 6, 2, -4, -5, 1, 5,
+    -1, -13, -16, -4, 18, 33, 28, 7, -14, -21, -14, -5, -3, -7, -9, -5,
+    2, 4, 2, 1, 4, 7, 8, 6, 4, 3, 3, 2, 0, -3, -8, -15,
+    -17, -8, 9, 20, 15, 0, -11, -8, 2, 5, -2, -7, -3, 5, 7, 0,
+    -4, 0, 7, 5, -3, -7, -2, 5, 2, -8, -11, 0, 15, 20, 9, -8,
+    -17, -15, -8, -3, 0, 2, 3, 3, 4, 6, 8, 7, 4, 1, 2, 4,
+    2, -5, -9, -7, -3, -5, -14, -21, -14, 7, 28, 33, 18, -4, -16, -13,
+    -1, 5, 1, -5, -4, 2, 6, 3, -4, -4, 2, 4, -1, -7, -6, 1,
+    4, -2, -7, -2, 12, 17, 6, -12, -19, -10, 3, 7, 3, 3, 8, 10,
+    5, -1, 1, 6, 3, -7, -12, -6, 0, -7, -20, -20, -5, 6, -6, -24,
+    -10, 46, 98, 91, 20, -58, -81, -48, -5, 4, -11, -18, -5, 11, 11, 1,
+    -2, 7, 15, 10, 1, 0, 8, 11, 5, -3, -2, 4, 8, 2, -9, -17,
+    -20, -17, -9, 2, 8, 4, -2, -3, 5, 11, 8, 0, 1, 10, 15, 7,
+    -2, 1, 11, 11, -5, -18, -11, 4, -5, -48, -81, -58, 20, 91, 98, 46,
+    -10, -24, -6, 6, -5, -20, -20, -7, 0, -6, -12, -7, 3, 6, 1, -1,
+    5, 10, 8, 3, 3, 7, 3, -10, -19, -12, 6, 17, 12, -2, -7, -2,
+    4, 1, -6, -7, -1, 4, 2, -4, -4, 3, 6, 2, -4, -5, 1, 5,
+    -1, -13, -16, -4, 18, 33, 28, 7, -14, -21, -14, -5, -3, -7, -9, -5,
+    2, 4, 2, 1, 4, 7, 8, 6, 4, 3, 3, 2, 0, -3, -8, -15,
+    -17, -8, 9, 20, 15, 0, -11, -8, 2, 5, -2, -7, -3, 5, 7, 0,
 ];
-const P2_ENERGY: f32 = 2.35193539e+04;
+const Q2_ENERGY: f32 = 93632.0;
+const Q2_SUB_ENERGY: f32 = 46686.0;
 
 #[cfg(test)]
 mod memory_tests {
