@@ -36,9 +36,10 @@ impl Log {
         Log { cur: Cursor::default(), filter: 0, detail: false }
     }
 
-    /// DEC-22: Pages, the log on its POCSAG filter.
-    pub fn pages() -> Self {
-        let i = Src::ALL.iter().position(|&s| s == Src::Pocsag).unwrap_or(0);
+    /// DEC-22: Pages, the log on the active pager filter: P2000 in FLEX mode, else POCSAG.
+    pub fn pages(app: &App) -> Self {
+        let src = if app.settings().p2000_mode { Src::P2000 } else { Src::Pocsag };
+        let i = Src::ALL.iter().position(|&s| s == src).unwrap_or(0);
         Log { filter: i as u8 + 1, ..Log::new() }
     }
 

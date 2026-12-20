@@ -312,7 +312,7 @@ impl View for Msgs {
                 if let Some(e) = d.event(j) {
                     app.event_read(&e);
                 }
-                let mut log = super::log::Log::pages();
+                let mut log = super::log::Log::pages(app);
                 (log.cur, log.detail) = (Cursor { sel: j, top: j }, true);
                 app.open_screen(Screen::Log(log));
             }

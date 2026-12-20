@@ -462,7 +462,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::Squelch => Screen::Squelch(squelch::Squelch { floor: 0 }),
         // Group C: lists and data
         Dest::EventLog => Screen::Log(super::log::Log::for_active_decoder(app)),
-        Dest::Pages => Screen::Log(super::log::Log::pages()), // DEC-22: the log on its pager filter
+        Dest::Pages => Screen::Log(super::log::Log::pages(app)), // DEC-22: the log on its pager filter
         Dest::EventDetail => Screen::Log(super::log::Log { detail: true, ..super::log::Log::new() }),
         Dest::AprsHeard => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: false, call: 0 }),
         Dest::AprsStation => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: true, call: 0 }),

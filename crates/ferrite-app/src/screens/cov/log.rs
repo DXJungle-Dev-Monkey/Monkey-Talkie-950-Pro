@@ -128,6 +128,20 @@ fn event_log_defaults_to_active_decoder() {
     assert!(matches!(t.screen(), Screen::Log(l) if l.filter == aprs));
 }
 
+/// DEC-22: Pages from a P2000 context lands on the P2000 filter; POCSAG mode keeps the POCSAG filter.
+#[test]
+fn pages_lands_on_active_pager_filter() {
+    let mut t = T::new();
+    let p2000 = Src::ALL.iter().position(|&s| s == Src::P2000).unwrap() as u8 + 1;
+    let pocsag = Src::ALL.iter().position(|&s| s == Src::Pocsag).unwrap() as u8 + 1;
+    t.app.set_pager_mode(2);
+    t.open(Dest::Pages);
+    assert!(matches!(t.screen(), Screen::Log(l) if l.filter == p2000), "P2000 Pages filter");
+    t.app.set_pager_mode(1);
+    t.open(Dest::Pages);
+    assert!(matches!(t.screen(), Screen::Log(l) if l.filter == pocsag), "POCSAG Pages filter");
+}
+
 /// INBOX-8: DSC's detail: the category first (red for distress), the MMSI and call, the position with its
 /// distance and bearing from here.
 #[test]
