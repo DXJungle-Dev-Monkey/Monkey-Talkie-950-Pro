@@ -436,7 +436,11 @@ impl Frame {
 /// approach), instead of sampling one fixed ADC position for the whole frame.
 pub struct Receiver {
     dc: i32,
+    amp: i32,
+    lp: i32,
     phase: u32,
+    /// PLL frequency term: phase-increment adjustment tracking baud/sample-rate offset.
+    freq: i32,
     last_high: Option<bool>,
     crossed: bool,
     no_crossing_symbols: u8,
@@ -453,7 +457,7 @@ impl Default for Receiver { fn default() -> Self { Self::new() } }
 
 impl Receiver {
     pub const fn new() -> Self {
-        Self { dc: 0, phase: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, unsupported_modes: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0, audio_overruns: 0 }, debug: false }
+        Self { dc: 0, amp: 0, lp: 0, phase: 0, freq: 0, last_high: None, crossed: false, no_crossing_symbols: 0, ones: 0, samples: 0, sync: 0, frame: Frame::new(), fragments: Reassembler::new(), stats: Stats { frames: 0, syncs: 0, unsupported_modes: 0, lost_syncs: 0, codewords: 0, corrected: 0, corrected_one: 0, corrected_two: 0, chase_recovered: 0, uncorrectable: 0, parity_corrections: 0, max_timing_error_samples: 0, last_raw_codeword: 0, last_corrected_codeword: 0, last_bad_codeword: 0, addresses: 0, vectors: 0, messages: 0, invalid_biw: 0, bad_pairs: 0, unsupported_vectors: 0, invalid_page_vectors: 0, alpha_pages: 0, numeric_pages: 0, alpha_bad_words: 0, numeric_bad_words: 0, page_queue_drops: 0, audio_overruns: 0 }, debug: false }
     }
 
     /// Initialize a receiver directly in its final slot to avoid a large temporary on the DSP stack.
@@ -461,7 +465,10 @@ impl Receiver {
         let dst = storage.as_mut_ptr();
         unsafe {
             core::ptr::addr_of_mut!((*dst).dc).write(0);
+            core::ptr::addr_of_mut!((*dst).amp).write(0);
+            core::ptr::addr_of_mut!((*dst).lp).write(0);
             core::ptr::addr_of_mut!((*dst).phase).write(0);
+            core::ptr::addr_of_mut!((*dst).freq).write(0);
             core::ptr::addr_of_mut!((*dst).last_high).write(None);
             core::ptr::addr_of_mut!((*dst).crossed).write(false);
             core::ptr::addr_of_mut!((*dst).no_crossing_symbols).write(0);
@@ -500,9 +507,23 @@ impl Receiver {
     /// stacking the large FLEX frame parser with the event queue callback.
     #[inline(never)]
     pub fn push_sample(&mut self, x: i16) {
+        // One-pole low-pass (alpha 1/4) ahead of the slicer: discriminator
+        // noise above the symbol rate only manufactures crossings.
+        self.lp += ((x as i32) - self.lp) >> 2;
+        let x = self.lp.clamp(-32_768, 32_767) as i16;
         let dc = self.dc;
-        self.dc += ((x as i32) - dc) >> 11;
-        let high = (x as i32) >= dc;
+        self.dc += ((x as i32) - dc) >> 10;
+        // Hysteresis slicer: the state only flips once the sample is clearly
+        // past the centre, so noise near the threshold cannot manufacture
+        // extra crossings for the PLL or flip vote samples.
+        let dev = ((x as i32) - dc).abs();
+        if dev > self.amp { self.amp += (dev - self.amp) >> 4; } else { self.amp -= self.amp >> 12; }
+        let hyst = (self.amp >> 3).max(48);
+        let high = match self.last_high {
+            Some(true) => (x as i32) >= dc - hyst,
+            Some(false) => (x as i32) > dc + hyst,
+            None => (x as i32) >= dc,
+        };
         if self.last_high.is_some_and(|last| last != high) {
             let percent = self.phase.saturating_mul(100) / 2_400_000;
             let error = if percent < 50 { self.phase as i32 } else { self.phase as i32 - 2_400_000 };
@@ -510,18 +531,23 @@ impl Receiver {
                 let samples = (error.unsigned_abs() / 160_000).min(u8::MAX as u32) as u8;
                 self.stats.max_timing_error_samples = self.stats.max_timing_error_samples.max(samples);
             }
-            let gain = if matches!(self.frame.state, State::Hunt) { 50 } else { 45 };
+            // Second-order loop: a phase term plus a frequency integral, so a
+            // baud/sample-rate offset is tracked instead of settling at a
+            // fixed phase error that grows toward the frame's end. The old
+            // 4.5% phase-only gain left ~44% of a symbol of error at 1% offset.
+            let gain = if matches!(self.frame.state, State::Hunt) { 100 } else { 80 };
             self.phase = (self.phase as i32 - error * gain / 1000).clamp(0, 2_399_999) as u32;
+            self.freq = (self.freq - error / 6000).clamp(-4_800, 4_800);
             self.crossed = true;
         }
         self.last_high = Some(high);
 
         let percent = self.phase.saturating_mul(100) / 2_400_000;
-        if (10..90).contains(&percent) {
+        if (20..80).contains(&percent) {
             self.ones += high as u8;
             self.samples += 1;
         }
-        self.phase += 160_000;
+        self.phase = (self.phase as i32 + 160_000 + self.freq) as u32;
         if self.phase >= 2_400_000 {
             self.phase -= 2_400_000;
             let symbol = self.samples != 0 && self.ones * 2 >= self.samples;
@@ -606,7 +632,7 @@ fn encode_word(info: u32) -> u32 {
 }
 
 /// Bounded Chase fallback for a hard-decision codeword that BCH could not fix.
-/// It toggles only the four least reliable received bits, singly and in pairs.
+/// It toggles only the six least reliable received bits, singly, in pairs and in triples.
 /// A candidate must be a valid BCH word and the unique minimum weighted match;
 /// ambiguous words remain erasures instead of becoming guessed text.
 fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) -> Option<(u32, u8)> {
@@ -614,7 +640,7 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
     let quality = |bit: usize| -> u8 {
         (confidence[word * 8 + (bit >> 2)] >> ((bit & 3) * 2)) & 3
     };
-    let mut weakest = [0usize; 4];
+    let mut weakest = [0usize; 6];
     let mut weak_count = 0usize;
     for bit in 0..32 {
         let q = quality(bit);
@@ -632,6 +658,11 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
     }
     if quality(weakest[0]) == 3 { return base; }
 
+    // Weighted Chase: a candidate's cost is the sum of (quality + 1) over the
+    // bits it flips. The plain BCH result wins ties: an equally cheap rival
+    // must not turn a BCH-valid word into an erasure (that discarded good
+    // words whenever several bits were weak). Ambiguity only erases when
+    // BCH itself found nothing.
     let mut best: Option<(u32, u8)> = None;
     let mut best_cost = u8::MAX;
     let mut ambiguous = false;
@@ -639,13 +670,22 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
         let Some((info, _)) = decode_word(candidate) else { return; };
         let valid = upocsag::bch::encode(info.reverse_bits() >> 11).reverse_bits();
         let mut cost = 0u8;
+        let mut flips = 0u8;
         for bit in 0..32 {
-            if (raw ^ valid) & (1 << bit) != 0 { cost += quality(bit) + 1; }
+            if (raw ^ valid) & (1 << bit) != 0 { cost += quality(bit) + 1; flips += 1; }
         }
+        let is_base = base.is_some_and(|(b, _)| b == info);
         match best {
-            None => { best = Some((info, 3)); best_cost = cost; ambiguous = false; }
-            Some((_, _)) if cost < best_cost => { best = Some((info, 3)); best_cost = cost; ambiguous = false; }
-            Some((old_info, _)) if cost == best_cost && info != old_info => ambiguous = true,
+            None => { best = Some((info, flips)); best_cost = cost; ambiguous = false; }
+            Some(_) if cost < best_cost => { best = Some((info, flips)); best_cost = cost; ambiguous = false; }
+            Some((old_info, _)) if cost == best_cost && info != old_info => {
+                if is_base {
+                    best = Some((info, flips));
+                    ambiguous = false;
+                } else if !base.is_some_and(|(b, _)| b == old_info) {
+                    ambiguous = true;
+                }
+            }
             _ => {}
         }
     };
@@ -654,9 +694,12 @@ fn decode_word_confident(raw: u32, confidence: &[u8; WORDS * 8], word: usize) ->
         try_candidate(raw ^ (1 << weakest[a]));
         for b in a + 1..weak_count {
             try_candidate(raw ^ (1 << weakest[a]) ^ (1 << weakest[b]));
+            for c in b + 1..weak_count {
+                try_candidate(raw ^ (1 << weakest[a]) ^ (1 << weakest[b]) ^ (1 << weakest[c]));
+            }
         }
     }
-    if ambiguous { None } else { best.or(base) }
+    if ambiguous && base.is_none() { None } else { best.or(base) }
 }
 fn alpha_page(capcode: u32, vector: u32, words: &[u32; WORDS], good: &[bool; WORDS]) -> Option<Message> {
     let mut start = ((vector >> 7) & 0x7F) as usize;
@@ -745,6 +788,8 @@ fn numeric_page(capcode: u32, vector: u32, kind: u8, words: &[u32; WORDS], good:
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+    extern crate alloc;
     use super::*;
 
     const SPS: usize = 15;
@@ -797,30 +842,37 @@ mod tests {
             // The slicer's Sync-1 convention is inverted; complement the preamble to acquire normal polarity.
             symbol(&mut rx, !protocol_bit, &mut found, &mut found_count);
         }
-        assert!(matches!(rx.frame.state, State::Fiw), "FLEX Sync 1 was not acquired");
-
         // FIW: 16 dotting symbols, then a valid BCH codeword. FLEX FIW validity
         // is the BCH result; its information bits are not nibble-checksummed.
-        for bit in 0..16 {
+        // The slicer's low-pass delays crossings by a few samples, so sync is
+        // acquired during the first dotting symbols, as on a real stream.
+        for bit in 0..2 {
+            symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
+        }
+        assert!(matches!(rx.frame.state, State::Fiw), "FLEX Sync 1 was not acquired");
+        for bit in 2..16 {
             symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
         }
         let fiw = codeword(0x1_2345u32);
         for bit in 0..32 {
             symbol(&mut rx, fiw & (1 << bit) != 0, &mut found, &mut found_count);
         }
+        // Sync 2 is 25 ms at 1600 symbols/s: 40 symbols. The first one also
+        // clocks out the FIW's last vote (slicer delay, as above).
+        symbol(&mut rx, false, &mut found, &mut found_count);
         assert!(matches!(rx.frame.state, State::Sync2), "FIW did not validate");
-
-        // Sync 2 is 25 ms at 1600 symbols/s: 40 symbols.
-        for bit in 0..SYNC2_SYMBOLS {
+        for bit in 1..SYNC2_SYMBOLS {
             symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
         }
-        assert!(matches!(rx.frame.state, State::Data), "Sync 2 did not enter data");
-
-        // Feed FLEX's interleaved 88-word data phase.
+        // Feed FLEX's interleaved 88-word data phase; the first data symbol
+        // clocks out Sync 2's last vote.
         for c in 0..DATA_BITS {
             let wi = ((c >> 5) & !7) | (c & 7);
             let bi = (c >> 3) & 31;
             symbol(&mut rx, words[wi] & (1 << bi) != 0, &mut found, &mut found_count);
+        }
+        for bit in 0..4 {
+            symbol(&mut rx, bit & 1 != 0, &mut found, &mut found_count);
         }
 
         assert_eq!(found_count, 1);
@@ -1027,6 +1079,147 @@ mod tests {
                 confidence[i] &= !(3 << shift); // mark errors as least reliable
             }
             assert_eq!(decode_word_confident(raw, &confidence, 0).map(|v| v.0), Some(info));
+        }
+    }
+
+    // ---- Waveform simulation harness (diagnosis + regression) ----
+    #[derive(Clone, Copy)]
+    struct Sim {
+        noise: f32,        // gaussian sigma, fraction of amplitude
+        baud_err: f32,     // relative symbol-rate error
+        dc: f32,           // DC offset, fraction of amplitude
+        asym: f32,         // high level = A*(1+asym), low = -A*(1-asym)
+        lp: f32,           // one-pole lowpass alpha (1 = none)
+        hp: f32,           // one-pole highpass coefficient (0 = none); droop per sample
+        clip: f32,         // clip level, fraction of amplitude (large = none)
+        burst: Option<(usize, usize)>, // symbol range replaced by noise (watch look-away)
+        seed: u32,
+    }
+    impl Sim {
+        fn clean() -> Self { Self { noise: 0.0, baud_err: 0.0, dc: 0.0, asym: 0.0, lp: 1.0, hp: 0.0, clip: 10.0, burst: None, seed: 0x1234_5678 } }
+    }
+
+    fn frame_bits(text: &[u8]) -> alloc::vec::Vec<bool> {
+        let capcode = 2_029_569u32;
+        let mut words = [0u32; WORDS];
+        let msg_words = 1 + (text.len() + 4) / 3; // header + data (first data word carries signature+2 chars)
+        words[0] = codeword(3 << 10);
+        words[1] = codeword(0x8000 + capcode);
+        words[3] = codeword((5 << 4) | ((msg_words as u32) << 14) | (4 << 7));
+        words[4] = codeword(3 << 11);
+        // first data word: signature byte + first 2 chars
+        let mut chars = alloc::vec![b'X'];
+        chars.extend_from_slice(text);
+        chars.push(3);
+        while chars.len() % 3 != 0 { chars.push(3); }
+        for (i, trio) in chars.chunks(3).enumerate() {
+            words[5 + i] = codeword(trio[0] as u32 | (trio[1] as u32) << 7 | (trio[2] as u32) << 14);
+        }
+        let mut bits = alloc::vec::Vec::new();
+        let sync = ((MODE as u64) << 48) | ((MARKER as u64) << 16) | (!MODE as u16 as u64);
+        for bit in (0..64).rev() { bits.push((sync >> bit) & 1 == 0); } // inverted slicer convention
+        for bit in 0..16 { bits.push(bit & 1 != 0); }
+        let fiw = codeword(0x1_2345);
+        for bit in 0..32 { bits.push(fiw & (1 << bit) != 0); }
+        for bit in 0..SYNC2_SYMBOLS { bits.push(bit & 1 != 0); }
+        for c in 0..DATA_BITS {
+            let wi = ((c >> 5) & !7) | (c & 7);
+            let bi = (c >> 3) & 31;
+            bits.push(words[wi] & (1 << bi) != 0);
+        }
+        bits
+    }
+
+    fn run_sim(text: &[u8], sim: &Sim) -> (alloc::vec::Vec<u8>, Stats) {
+        let bits = frame_bits(text);
+        let mut rx = Receiver::new();
+        rx.set_debug(true);
+        let mut found = alloc::vec::Vec::new();
+        let amp = 10_000f32;
+        let mut rng = sim.seed;
+        let mut rand = move || { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; (rng >> 8) as f32 / 16_777_216.0 };
+        let sps = 15.0f32 * (1.0 + sim.baud_err);
+        let total = (bits.len() as f32 * sps) as usize + 4800;
+        let mut lp_state = 0f32;
+        let mut hp_state = 0f32;
+        for n in 0..total {
+            let sym = (n as f32 / sps) as usize;
+            let high = sym < bits.len() && bits[sym];
+            let in_burst = sim.burst.is_some_and(|(a, b)| sym >= a && sym < b);
+            let mut v = if in_burst { (rand() * 2.0 - 1.0) * amp }
+                else if high { amp * (1.0 + sim.asym) } else { -amp * (1.0 - sim.asym) };
+            v += sim.dc * amp;
+            // gaussian-ish noise: sum of 4 uniforms, sigma = noise*amp
+            let g: f32 = (0..4).map(|_| rand() - 0.5).sum::<f32>() * 1.732;
+            v += g * sim.noise * amp;
+            lp_state += sim.lp * (v - lp_state);
+            v = lp_state;
+            if sim.hp > 0.0 {
+                hp_state += sim.hp * (v - hp_state);
+                v -= hp_state;
+            }
+            v = v.clamp(-sim.clip * amp, sim.clip * amp);
+            rx.push(v as i16, |m| found.extend_from_slice(&m.text[..m.len as usize]));
+        }
+        (found, rx.stats())
+    }
+
+    fn cer(expected: &[u8], got: &[u8]) -> (usize, usize) {
+        let mut bad = 0;
+        for i in 0..expected.len() {
+            if got.get(i) != Some(&expected[i]) { bad += 1; }
+        }
+        (bad, expected.len())
+    }
+
+    #[test]
+    fn waveform_regression() {
+        extern crate std;
+        let text = b"A1 Biercafe Middelburg : 15139 Brandweer post centrum uitruk";
+        let cases: &[(&str, Sim)] = &[
+            ("clean", Sim::clean()),
+            ("noise 0.2", Sim { noise: 0.2, ..Sim::clean() }),
+            ("noise 0.35", Sim { noise: 0.35, ..Sim::clean() }),
+            ("noise 0.5", Sim { noise: 0.5, ..Sim::clean() }),
+            ("baud +0.2%", Sim { baud_err: 0.002, noise: 0.15, ..Sim::clean() }),
+            ("baud +0.5%", Sim { baud_err: 0.005, noise: 0.15, ..Sim::clean() }),
+            ("baud +1%", Sim { baud_err: 0.01, noise: 0.15, ..Sim::clean() }),
+            ("baud -0.5%", Sim { baud_err: -0.005, noise: 0.15, ..Sim::clean() }),
+            ("dc 0.3", Sim { dc: 0.3, noise: 0.15, ..Sim::clean() }),
+            ("dc 0.6", Sim { dc: 0.6, noise: 0.15, ..Sim::clean() }),
+            ("asym 0.4", Sim { asym: 0.4, noise: 0.15, ..Sim::clean() }),
+            ("lp 0.35", Sim { lp: 0.35, noise: 0.15, ..Sim::clean() }),
+            ("lp 0.2", Sim { lp: 0.2, noise: 0.15, ..Sim::clean() }),
+            ("hp 0.01", Sim { hp: 0.01, noise: 0.15, ..Sim::clean() }),
+            ("hp 0.03", Sim { hp: 0.03, noise: 0.15, ..Sim::clean() }),
+            ("hp 0.06", Sim { hp: 0.06, noise: 0.15, ..Sim::clean() }),
+            ("clip 0.5", Sim { clip: 0.5, noise: 0.15, ..Sim::clean() }),
+            ("burst 80sym mid", Sim { burst: Some((900, 980)), noise: 0.1, ..Sim::clean() }),
+            ("burst 160sym mid", Sim { burst: Some((900, 1060)), noise: 0.1, ..Sim::clean() }),
+            ("combo mild", Sim { noise: 0.25, baud_err: 0.003, dc: 0.2, asym: 0.2, lp: 0.4, hp: 0.02, ..Sim::clean() }),
+        ];
+        for (name, sim) in cases {
+            let (mut bad, mut total, mut uncorr, mut pages) = (0usize, 0usize, 0u32, 0usize);
+            for seed in 0..8u32 {
+                let sim = Sim { seed: 0x1234_5678u32.wrapping_add(seed.wrapping_mul(0x9E37_79B9)), ..*sim };
+                let (got, st) = run_sim(text, &sim);
+                let (b, t) = cer(text, &got);
+                bad += b; total += t; uncorr += st.uncorrectable;
+                if !got.is_empty() { pages += 1; }
+            }
+            std::println!("{name:18} CER {bad}/{total} pages {pages}/8 uncorr={uncorr}");
+            // Regression bounds from the 2026-12-20 diagnosis (8 seeds x 60 chars).
+            // The pre-fix decoder scored 480/480 at baud +1%, 157/480 at hp 0.03
+            // and 30/480 on the mild combo; these bounds keep most of that gain.
+            let bound = match *name {
+                "hp 0.06" => 240,
+                "burst 80sym mid" | "burst 160sym mid" => 40,
+                "hp 0.03" | "combo mild" => 32,
+                "noise 0.5" | "hp 0.01" => 8,
+                _ => 4,
+            };
+            assert!(bad <= bound, "{name}: CER {bad}/{total} exceeds bound {bound}");
+            if *name != "hp 0.06" { assert_eq!(pages, 8, "{name}: page lost"); }
         }
     }
 
