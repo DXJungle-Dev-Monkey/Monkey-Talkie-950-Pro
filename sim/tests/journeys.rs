@@ -473,6 +473,27 @@ fn jl1_card_ok_and_ptt_open_tool() {
     r.run("press BACK; wait 300ms; expect screen \"Home\"");
 }
 
+/// JL1 Quick Send: menu 4 opens the sixteen templates (02 QRV VOICE the
+/// favourite, marked *), typing 16 picks BEER TIME, * makes it the favourite,
+/// and PTT in the list sends the favourite at once as "<callsign> BEER TIME".
+#[test]
+fn jl1_quick_send_favourite_and_ptt() {
+    let mut r = Radio::new();
+    r.run("menu 0 4 7 1; press RIGHT; expect text \"On\"; home; wait 1s");
+    while r.sim.app().active() != 2 {
+        r.press(Key::Slot).wait(300);
+    }
+    r.run("down PTT; wait 300ms; expect screen \"JL1 Tool\"; up PTT; wait 300ms");
+    r.run("press OK; expect text \"4  Quick send\"; type 4; press OK; expect text \"Quick send\"; expect text \"02 QRV VOICE *\"");
+    r.run("type 16; expect text \"16 BEER TIME\"; press STAR; expect text \"16 BEER TIME *\"");
+    assert_eq!(r.sim.app().settings().jl1_fav, 15, "the favourite is a setting, kept");
+    r.run("down PTT; wait 300ms; expect text \"TX: sending\"; up PTT");
+    let p = r.sim.app().jl1.pending.expect("the favourite queued to send");
+    let m = ferrite_core::jl1::message(&p).unwrap();
+    assert_eq!(m.text(), b"VA7FER BEER TIME");
+    assert_eq!(m.dst(), b"*");
+}
+
 /// The crossband repeater refuses to start with both sides on one chip, and says why (XB-2).
 #[test]
 fn crossband_refuses_one_chip() {

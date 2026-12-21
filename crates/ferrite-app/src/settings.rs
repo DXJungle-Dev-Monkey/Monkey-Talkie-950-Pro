@@ -209,6 +209,10 @@ pub struct Settings {
     /// to the decoder, speaker muted; its frequency in 10 Hz units.
     pub jl1_on: bool,
     pub jl1_freq: Freq10,
+    /// The JL1 Quick Send favourite template, an index into the tool's 16
+    /// templates (0-15; read modulo 16, so an older record's missing byte
+    /// keeps the default, template 02 QRV VOICE).
+    pub jl1_fav: u8,
     /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, 2400 or 512).
     pub pocsag_fast: u8,
     /// 0 4 4 (DEC-7): a toast for each decoder hit (pages and the other decoders); off, they only go to the
@@ -634,6 +638,7 @@ impl Settings {
         p2000_cap: 0,
         jl1_on: false,
         jl1_freq: 43_475_000,
+        jl1_fav: 1, // template 02, QRV VOICE
         pocsag_fast: 0,
         popups: true,
         key_beep: true,

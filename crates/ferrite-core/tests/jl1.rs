@@ -146,3 +146,89 @@ fn decode_survives_noise_clipping_and_emphasis() {
         assert!(fulls * 20 < screens, "{name}: full {fulls}/{screens}");
     }
 }
+
+// --- Quick Send era: directed display, long text, ACK (web semantics) ---
+
+fn crc32(b: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &x in b {
+        c ^= x as u32;
+        for _ in 0..8 { c = (c >> 1) ^ if c & 1 != 0 { 0xedb88320 } else { 0 }; }
+    }
+    !c
+}
+/// A web-format frame as Studio would send it.
+fn frame(src: &[u8], dst: &[u8], kind: u8, flags: u8, session: u16, id: u16, frag: (u8, u8), payload: &[u8]) -> Packet {
+    let mut p = Packet::empty();
+    let b = &mut p.bytes;
+    b[..11].copy_from_slice(&[0x4a, 0x4c, 0x10 | kind, flags, (session >> 8) as u8, session as u8,
+        (id >> 8) as u8, id as u8, frag.0, frag.1, src.len() as u8]);
+    let mut n = 11 + src.len();
+    b[11..n].copy_from_slice(src);
+    b[n] = dst.len() as u8; n += 1;
+    b[n..n + dst.len()].copy_from_slice(dst); n += dst.len();
+    b[n..n + 2].copy_from_slice(&(payload.len() as u16).to_be_bytes()); n += 2;
+    b[n..n + payload.len()].copy_from_slice(payload); n += payload.len();
+    let c = crc32(&b[..n]); b[n..n + 4].copy_from_slice(&c.to_be_bytes());
+    p.len = (n + 4) as u16;
+    p
+}
+
+#[test]
+fn directed_to_another_station_shown_in_full() {
+    // The field report: this was cut at "...leven ge" by the old 64 cap.
+    let text = b"een aap die geen banananen eet is geen aap die van het leven geniet";
+    let p = frame(b"PD1TWO@19PD12", b"PD1RGW", 4, 1, 7, 42, (0, 1), text);
+    let m = message(&p).unwrap();
+    assert_eq!(m.name(), b"PD1TWO@19PD12");
+    assert_eq!(m.dst(), b"PD1RGW");
+    assert_eq!(m.text(), b"PD1TWO@19PD12 > PD1RGW: een aap die geen banananen eet is geen aap die van het leven geniet");
+    assert!(!m.to_call(b"PD1TWO") || m.dst() == b"PD1RGW");
+    assert!(ferrite_core::jl1::directed_to(b"PD1TWO@19PD12", b"PD1TWO"));
+    assert!(!ferrite_core::jl1::directed_to(b"*", b"PD1TWO"));
+    assert!(!ferrite_core::jl1::directed_to(b"@JUNGLE", b"PD1TWO"));
+    assert!(!ferrite_core::jl1::directed_to(b"PD1TWOO", b"PD1TWO"));
+}
+
+#[test]
+fn long_fragment_kept_whole_and_overlong_cut_marked() {
+    use ferrite_core::jl1::MAX_RX_TEXT;
+    let payload = [b'x'; 180]; // one whole web fragment
+    let p = frame(b"PD1RGW", b"PD1TWO", 4, 1, 0, 9, (0, 1), &payload);
+    let m = message(&p).unwrap();
+    assert_eq!(m.text().len(), "PD1RGW > PD1TWO: ".len() + 180);
+    assert!(m.text().ends_with(&payload));
+    // Past the display cap the cut is explicit, never silent.
+    let p = frame(b"PD1RGW", b"*", 4, 2, 0, 9, (0, 1), &[b'y'; 300]);
+    let m = message(&p).unwrap();
+    assert_eq!(m.text().len(), MAX_RX_TEXT);
+    assert!(m.text().ends_with(b"..."));
+    // Fragments are labelled with their place, text whole.
+    let p = frame(b"PD1RGW", b"PD1TWO", 4, 1, 0, 9, (1, 3), b"middle");
+    assert_eq!(message(&p).unwrap().text(), b"[Part 02/03] PD1RGW > PD1TWO: middle");
+}
+
+#[test]
+fn ack_encode_decode_web_format() {
+    use ferrite_core::jl1::{ack, KIND_ACK};
+    let p = frame(b"PD1RGW", b"PD1TWO@19PD12", 4, 1, 7, 0x1234, (1, 3), b"hello");
+    let m = message(&p).unwrap();
+    let a = ack(b"PD1TWO", &m, 0b011).unwrap();
+    let b = a.data();
+    assert_eq!(&b[..4], &[0x4a, 0x4c, 0x10 | KIND_ACK, 0]);
+    assert_eq!(&b[4..6], &7u16.to_be_bytes(), "the frame's session");
+    // Payload: acked id, bitmap, SNR unknown, no speed suggestion.
+    let payload = &b[b.len() - 12..b.len() - 4];
+    assert_eq!(payload, &[0x12, 0x34, 0, 0, 0, 0b011, 0x80, 255]);
+    let d = message(&a).unwrap();
+    assert_eq!((d.kind, d.name(), d.dst()), (KIND_ACK, &b"PD1TWO"[..], &b"PD1RGW"[..]));
+    assert_eq!((d.ack_msg_id, d.ack_bitmap), (0x1234, 0b011));
+    assert_eq!(d.text(), b"ACK PD1TWO > PD1RGW msg 4660");
+    // Never for broadcast, another station, or our own echo.
+    let bc = message(&frame(b"PD1RGW", b"*", 4, 2, 0, 1, (0, 1), b"hi")).unwrap();
+    assert!(ack(b"PD1TWO", &bc, 1).is_none());
+    let other = message(&frame(b"PD1RGW", b"PD9ZZZ", 4, 1, 0, 1, (0, 1), b"hi")).unwrap();
+    assert!(ack(b"PD1TWO", &other, 1).is_none());
+    let own = message(&frame(b"PD1TWO", b"PD1TWO", 4, 1, 0, 1, (0, 1), b"hi")).unwrap();
+    assert!(ack(b"PD1TWO", &own, 1).is_none());
+}

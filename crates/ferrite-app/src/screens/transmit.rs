@@ -244,7 +244,9 @@ pub fn data_key(app: &mut App, slot: u8, power: u8, what: &[u8]) -> bool {
 /// SSTV-5.2: a picture's data transmission on `slot`, any slot (no APRS gate): the automatic transmission's checks
 /// (TX-35), then the plan and the data key-up at `power`. Unkey with [`data_unkey`].
 pub fn jl1_key(app: &mut App, slot: u8, power: u8) -> bool {
-    if app.tx_busy() || !app.jl1_screen() || app.remote_tx_refused() || !auto_tx(app, slot, b"JL1") { return false; }
+    // The tool's own sends, and the background decoder's ACKs (slot C, tool
+    // closed): both are JL1 on its slot, never a voice slot taken over.
+    if app.tx_busy() || !(app.jl1.open || app.jl1_decoder_on()) || app.remote_tx_refused() || !auto_tx(app, slot, b"JL1") { return false; }
     data_begin(app);
     let region = txplan::Region::ALL.iter().position(|&r| r == app.set.tx_region()).unwrap_or(0) as u8;
     app.out.push(RadioCmd::TxPlan { tx: tx_freq(app, slot), region, extend: app.set.extend_tx, confirmed: false });

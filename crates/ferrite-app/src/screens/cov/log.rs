@@ -212,7 +212,7 @@ fn long_word_wraps() {
 }
 
 /// INBOX-9, INBOX-10: \u{25c0} from every source goes to the last source (none here: "other sources"); in a detail
-/// \u{25c0}\u{25b6} step the events; # with no frequency does nothing.
+/// \u{25b2}\u{25bc} step the events and \u{25c0}\u{25b6} page a long body; # with no frequency does nothing.
 #[test]
 fn filter_step_and_go() {
     let mut t = T::new();
@@ -222,13 +222,17 @@ fn filter_step_and_go() {
     t.shows("Left and right: other sources");
     t.tap(Key::Right); // every source again
     t.tap(Key::Menu); // the newest's detail
-    t.tap(Key::Right);
+    t.tap(Key::Down);
     assert!(matches!(t.screen(), Screen::Log(l) if l.detail && l.cur.sel == 1));
-    t.tap(Key::Left);
+    t.tap(Key::Up);
     assert!(matches!(t.screen(), Screen::Log(l) if l.cur.sel == 0));
+    t.tap(Key::Right); // page the body, same event
+    assert!(matches!(t.screen(), Screen::Log(l) if l.detail && l.cur.sel == 0 && l.page == 1));
+    t.tap(Key::Left);
+    assert!(matches!(t.screen(), Screen::Log(l) if l.page == 0));
     // the sample's SAME event, opened from the list
-    t.tap(Key::Right);
-    t.tap(Key::Right);
+    t.tap(Key::Down);
+    t.tap(Key::Down);
     t.shows("Severe Thunderstorm");
     t.shows("Warning");
     t.shows("Weather service");

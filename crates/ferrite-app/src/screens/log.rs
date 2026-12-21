@@ -27,13 +27,16 @@ pub struct Log {
     pub filter: u8,
     /// The detail of the selected event (C2).
     pub detail: bool,
+    /// The detail body's page (◀▶): a long text (a page's, a JL1 message's)
+    /// that wraps past the hint bar pages instead of cutting off.
+    pub page: u8,
 }
 
-crate::screens::shared::mix_fields!(Log { cur, filter, detail });
+crate::screens::shared::mix_fields!(Log { cur, filter, detail, page });
 
 impl Log {
     pub fn new() -> Self {
-        Log { cur: Cursor::default(), filter: 0, detail: false }
+        Log { cur: Cursor::default(), filter: 0, detail: false, page: 0 }
     }
 
     /// DEC-22: Pages, the log on the active pager filter: P2000 in FLEX mode, else POCSAG.
@@ -115,13 +118,17 @@ impl View for Log {
                 let s = Log { filter, ..self };
                 app.screen = Screen::Log(Log { cur: Cursor::first(n, &keep(store, s.src())), ..s });
             }
-            (Key::Left | Key::Right, Short | Repeat) => self.knob(app, if e.key == Key::Right { 1 } else { -1 }, store),
+            // In a detail ◀▶ page the body (a long text); ▲▼ and the knob move between events.
+            (Key::Left | Key::Right, Short | Repeat) => {
+                let page = (self.page as i32 + if e.key == Key::Right { 1 } else { -1 }).clamp(0, 3) as u8;
+                app.screen = Screen::Log(Log { page, ..self });
+            }
             (Key::Menu, Short) if !self.detail && sel.is_some() => {
                 d.request(Op::Read(self.cur.sel));
                 if let Some(e) = sel {
                     app.event_read(&e); // INBOX-7, DEC-22
                 }
-                app.screen = Screen::Log(Log { detail: true, ..self });
+                app.screen = Screen::Log(Log { detail: true, page: 0, ..self });
             }
             // INBOX-10: Go (never while the JL1 overlay holds the slot: it would retune it)
             (Key::Hash, Short) if !app.jl1.open => match sel {
@@ -143,7 +150,7 @@ impl View for Log {
                 app.event_read(&e); // INBOX-7, DEC-22
             }
         }
-        app.screen = Screen::Log(Log { cur, ..self });
+        app.screen = Screen::Log(Log { cur, page: 0, ..self });
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
@@ -169,7 +176,7 @@ impl View for Log {
             match data.event(self.cur.sel) {
                 Some(mut e) => {
                     crate::pager::page_named(data, &mut e); // DEC-24.1
-                    detail(app, lcd, &e, self.cur.sel, cx)
+                    detail(app, lcd, &e, self.cur.sel, self.page, cx)
                 }
                 None => app.empty(lcd, b"No such event", b"The log was cleared"),
             }
@@ -234,7 +241,7 @@ impl View for Log {
 
     fn hints(self, _: &App) -> Hints {
         if self.detail {
-            hints!(UD "Next", "#" "Go", "BACK" "List")
+            hints!(UD "Next", LR "More", "BACK" "List")
         } else {
             hints!("OK" "Open", "#" "Go", LR "Source")
         }
@@ -355,7 +362,7 @@ fn same(h: &[u8]) -> Same<'_> {
 }
 
 /// C2: the event's fields by type (chapter 27, "Event detail").
-fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl ChannelStore>) {
+fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, page: u8, cx: &Cx<impl ChannelStore>) {
     let (mut t, mut time, mut age) = (Buf::<24>::new(), Buf::<12>::new(), Buf::<12>::new());
     title(e, &mut t, false);
     clock_text(cx.dev.clock_min, e.ago_s, &mut time);
@@ -462,28 +469,57 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
     app.forget(R_ROW + n, rows.len() - n);
     // The message itself, wrapped, under the rows.
     let y = y + 6;
-    if e.src.is_pager() && e.part & crate::data::PART_LONG != 0 {
-        return long_page(app, lcd, cx.store.data(), i, e, y); // DEC-4.5
+    if (e.src.is_pager() || e.src == Src::Jl1) && e.part & crate::data::PART_LONG != 0 {
+        return long_page(app, lcd, cx.store.data(), i, e, y, page); // DEC-4.5
     }
-    note(app, lcd, body, y);
+    note(app, lcd, body, y, page);
 }
 
 /// DEC-4.5: a long page's whole text, from its first record (`i`, `e`) and its later parts, under the rows: the
 /// 240-byte text is held only in this frame.
 #[inline(never)]
-fn long_page(app: &mut App, lcd: &mut impl Panel, d: &dyn crate::data::Data, i: u16, e: &Event, y: i32) {
-    let mut t = Buf::<{ crate::data::PAGE_MAX }>::new();
+fn long_page(app: &mut App, lcd: &mut impl Panel, d: &dyn crate::data::Data, i: u16, e: &Event, y: i32, page: u8) {
+    let mut t = Buf::<{ crate::data::LONG_MAX }>::new();
     crate::pager::page_text(d, i, e, &mut t);
-    note(app, lcd, t.as_bytes(), y);
+    note(app, lcd, t.as_bytes(), y, page);
 }
 
-/// The detail's message, wrapped from `y` down to the hint bar.
-fn note(app: &mut App, lcd: &mut impl Panel, body: &[u8], y: i32) {
-    if app.dirty(R_NOTE, Mix::new().h(&body).h(&y).get()) {
+/// The detail's message, wrapped from `y` down to the hint bar, one page of
+/// lines at a time (◀▶): a text longer than the page is never cut off, the
+/// last line says there is more.
+fn note(app: &mut App, lcd: &mut impl Panel, body: &[u8], y: i32, page: u8) {
+    if app.dirty(R_NOTE, Mix::new().h(&body).h(&y).h(&page).get()) {
         ferrite_ui::canvas::banded(lcd, 0, y - 6, 240, w::HINT_Y - y + 6, BG, |lcd| {
-            wrap(lcd, 8, y, 224, w::HINT_Y - 2, body, TEXT);
+            let lines = wrap_lines(body, 224);
+            // Paging keeps one line for the "> more" marker.
+            let fit = (((w::HINT_Y - 2 - y) / 17).max(1) - (lines > (w::HINT_Y - 2 - y) / 17) as i32).max(1);
+            let page = (page as i32).min((lines - 1).max(0) / fit);
+            let shown = wrap_from(lcd, 8, y, 224, w::HINT_Y - 2, body, TEXT, page * fit);
+            if page * fit + shown < lines {
+                lcd.text4(8, y + 13 + shown * 17, b"> more (right)", &UI_12, SUB, BG);
+            }
         });
     }
+}
+
+/// How many wrapped lines `text` takes at width `w` (as [`wrap`] cuts them).
+pub(crate) fn wrap_lines(text: &[u8], w: i32) -> i32 {
+    let (mut rest, mut line) = (text, 0);
+    while !rest.is_empty() {
+        let cut = wrap_cut(rest, w);
+        rest = rest[cut..].strip_prefix(b" ").unwrap_or(&rest[cut..]);
+        line += 1;
+    }
+    line
+}
+
+/// One wrapped line's cut: the last space that fits, else a hard cut.
+fn wrap_cut(rest: &[u8], w: i32) -> usize {
+    if text4_width(rest, &UI_12) <= w {
+        return rest.len();
+    }
+    let cut = rest.iter().enumerate().filter(|&(i, &ch)| ch == b' ' && text4_width(&rest[..i], &UI_12) <= w).map(|(i, _)| i).next_back().unwrap_or(0);
+    if cut == 0 { w::fit(rest, &UI_12, w).len().max(1) } else { cut }
 }
 
 impl Event {
@@ -506,21 +542,22 @@ impl Event {
 
 /// Text wrapped on words in the box from (x, y) to (x + w, y_end), 17 px lines; returns the lines used.
 pub(crate) fn wrap(lcd: &mut impl Panel, x: i32, y: i32, w: i32, y_end: i32, text: &[u8], c: u16) -> i32 {
+    wrap_from(lcd, x, y, w, y_end, text, c, 0)
+}
+
+/// [`wrap`] from wrapped line `skip` on (the detail body's paging).
+pub(crate) fn wrap_from(lcd: &mut impl Panel, x: i32, y: i32, w: i32, y_end: i32, text: &[u8], c: u16, skip: i32) -> i32 {
     let mut rest = text;
     let mut line = 0;
-    while !rest.is_empty() && y + (line + 1) * 17 <= y_end {
-        let mut cut = rest.len();
-        if text4_width(rest, &UI_12) > w {
-            cut = rest.iter().enumerate().filter(|&(i, &ch)| ch == b' ' && text4_width(&rest[..i], &UI_12) <= w).map(|(i, _)| i).next_back().unwrap_or(0);
-            if cut == 0 {
-                cut = w::fit(rest, &UI_12, w).len().max(1);
-            }
+    while !rest.is_empty() && (line < skip || y + (line - skip + 1) * 17 <= y_end) {
+        let cut = wrap_cut(rest, w);
+        if line >= skip {
+            lcd.text4(x, y + 13 + (line - skip) * 17, &rest[..cut], &UI_12, c, BG);
         }
-        lcd.text4(x, y + 13 + line * 17, &rest[..cut], &UI_12, c, BG);
         rest = rest[cut..].strip_prefix(b" ").unwrap_or(&rest[cut..]);
         line += 1;
     }
-    line
+    (line - skip).max(0)
 }
 
 #[cfg(test)]

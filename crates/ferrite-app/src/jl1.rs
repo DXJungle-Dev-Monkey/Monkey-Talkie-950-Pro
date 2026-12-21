@@ -1,12 +1,22 @@
 //! JungleLink JL1 terminal state. Copyright (c) 2026 DX Jungle.
 //! SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{App, Screen};
-use ferrite_core::{jl1::{self,TxPacket}, msg::RadioCmd};
+use crate::data::{Event, Src, PART_LONG};
+use ferrite_core::{jl1::{self, Message, TxPacket}, msg::RadioCmd};
+use ferrite_ui::text::Buf;
 
 pub const DEFAULT_FREQ:u32=43_475_000; // 10 Hz units
-/// What the PTT menu sends: CQ announcement, the free-text draft, or the QRV voice broadcast.
+/// What the PTT menu sends: CQ announcement, the free-text draft, or a Quick
+/// Send template (its index into [`TEMPLATES`]).
 #[derive(Clone,Copy,PartialEq,Eq)]
-pub enum Kind { Cq, Free, Qrv }
+pub enum Kind { Cq, Free, Quick(u8) }
+/// The Quick Send templates, 01-16 as the list numbers them. Sent as a CHAT
+/// broadcast with the station callsign in front: "PD1TWO QRV VOICE".
+pub const TEMPLATES: [&[u8]; 16] = [
+    b"CQ CQ CQ", b"QRV VOICE", b"QRV JL1", b"QSL", b"ROGER", b"PSE REPEAT",
+    b"STANDBY", b"CALL ME", b"QSY VOICE", b"SIGNAL TEST", b"REPORT PSE",
+    b"ALL OK", b"NEED HELP", b"QRT", b"73", b"BEER TIME",
+];
 pub struct State {
     pub open:bool,
     pub slot:u8,
@@ -30,11 +40,20 @@ pub struct State {
     /// The Jl1Slot mask last sent to the Radio task, so repeats cost no queue room.
     pub sent:u8,
     pub version:u32,
-    pub status:u8, // 0 listening, 1 sending, 2 sent, 3 stopped/refused
+    pub status:u8, // 0 listening, 1 sending, 2 sent, 3 stopped/refused, 4 ACK received
     id:u16,
+    /// The last message id actually sent (0 none), for matching a received ACK.
+    last_tx:u16,
+    /// The directed message last ACKed: sender hash, msgId and the fragment
+    /// bitmap already ACKed, so a repeated fragment is not ACKed twice and a
+    /// later fragment ACKs the cumulative bitmap. One entry: bounded, and a
+    /// new sender/message replaces it.
+    ack_hash:u32,
+    ack_msg:u16,
+    ack_bitmap:u32,
 }
 impl Default for State {
-    fn default()->Self {Self{open:false,slot:0,freq:DEFAULT_FREQ,draft:[0;jl1::MAX_TEXT],len:0,pending:None,busy:false,stop:false,unseen:0,heard:0,last:[0;10],last_len:0,carrier:false,log_open:false,sent:0,version:0,status:0,id:1}}
+    fn default()->Self {Self{open:false,slot:0,freq:DEFAULT_FREQ,draft:[0;jl1::MAX_TEXT],len:0,pending:None,busy:false,stop:false,unseen:0,heard:0,last:[0;10],last_len:0,carrier:false,log_open:false,sent:0,version:0,status:0,id:1,last_tx:0,ack_hash:0,ack_msg:0,ack_bitmap:0}}
 }
 impl App {
     pub fn jl1_enter(&mut self)->bool {
@@ -99,21 +118,30 @@ impl App {
         else if self.jl1.open {self.send_slot(self.jl1.slot);}
         self.jl1.version=self.jl1.version.wrapping_add(1);true
     }
+    /// The Quick Send favourite (settings, kept across power cycles), 0-15.
+    pub fn jl1_fav(&self)->u8 { self.set.jl1_fav % 16 }
+    pub fn jl1_set_fav(&mut self,i:u8) {
+        self.set.jl1_fav=i%16;
+        self.jl1.version=self.jl1.version.wrapping_add(1);
+    }
     pub fn jl1_request(&mut self,kind:Kind)->bool {
         // No busy lockout: a carrier on the channel never refuses a JL1 send the user asked for.
         if !self.jl1.open || self.jl1.busy || self.tx_busy() {return false;}
         let call=self.set.callsign.as_bytes();
-        // QRV voice: a plain CHAT broadcast "<callsign> QRV voice" to all stations, like CQ but
-        // without the CQ kind, so receivers show the text as written.
-        let mut qrv=[0u8;jl1::MAX_TEXT];
+        // Quick Send: a plain CHAT broadcast "<callsign> <template>" to all
+        // stations, like CQ but without the CQ kind, so receivers show the
+        // text as written. Broadcast is never ACKed (web semantics).
+        let mut quick=[0u8;jl1::MAX_TEXT];
         let body:&[u8]=match kind {
             Kind::Cq=>call,
             Kind::Free=>&self.jl1.draft[..self.jl1.len as usize],
-            Kind::Qrv=>{
-                let n=call.len().min(jl1::MAX_TEXT-10);
-                qrv[..n].copy_from_slice(&call[..n]);
-                qrv[n..n+10].copy_from_slice(b" QRV voice");
-                &qrv[..n+10]
+            Kind::Quick(i)=>{
+                let t=TEMPLATES[i as usize % 16];
+                let n=call.len().min(jl1::MAX_TEXT-1-t.len());
+                quick[..n].copy_from_slice(&call[..n]);
+                quick[n]=b' ';
+                quick[n+1..n+1+t.len()].copy_from_slice(t);
+                &quick[..n+1+t.len()]
             }
         };
         let id=self.jl1.id.wrapping_add(1).max(1);
@@ -121,7 +149,8 @@ impl App {
             self.show_toast(b"JL1 not sent",b"Check call/text",false);return false;
         };
         // One frame at normal speed (QPSK), never a retransmission.
-        self.jl1.id=id; self.jl1.pending=Some(p);self.jl1.busy=true;self.jl1.stop=false;self.jl1.status=1;
+        self.jl1.id=id; self.jl1.last_tx=id;
+        self.jl1.pending=Some(p);self.jl1.busy=true;self.jl1.stop=false;self.jl1.status=1;
         true
     }
     /// A JL1 message decoded (tool or background decoder): counted, the sender remembered for the
@@ -142,8 +171,188 @@ impl App {
             }
         }
     }
+    /// A decoded frame (tool or background decoder): counted and toasted as
+    /// [`App::jl1_heard`], and the ACK to transmit for it, if any. Only a
+    /// directed CHAT addressed to this station is ACKed -- never broadcast,
+    /// never another station's traffic, never our own echo, and a fragment
+    /// already ACKed is not ACKed again (a retransmission-flagged repeat is:
+    /// the sender is telling us the first ACK did not arrive). The caller
+    /// queues the returned frame on the bounded data-TX path; it is dropped,
+    /// not retried, if the channel stays busy.
+    pub fn jl1_rx(&mut self,m:&Message)->Option<TxPacket> {
+        self.jl1_heard(m.name(),m.text());
+        let call=self.set.callsign.as_bytes();
+        if m.kind==jl1::KIND_ACK && m.to_call(call) {
+            // Shown in the event log by the caller; here the status/toast.
+            if self.jl1.last_tx!=0 && m.ack_msg_id==self.jl1.last_tx {
+                self.jl1.status=4;
+                let mut body=Buf::<24>::new();
+                body.push(m.name());
+                self.show_toast(b"JL1 ACK",body.as_bytes(),false);
+            }
+            return None;
+        }
+        if m.kind!=jl1::KIND_CHAT || !m.to_call(call) {return None;}
+        // FNV-1a of the sender identity, never 0 (0 = nothing ACKed yet).
+        let hash=m.name().iter().fold(0x811c_9dc5u32,|h,&b|(h^b as u32).wrapping_mul(0x0100_0193))|1;
+        let bit=1u32<<(m.frag_idx.min(23));
+        let same=self.jl1.ack_hash==hash && self.jl1.ack_msg==m.msg_id;
+        let bitmap=if same {self.jl1.ack_bitmap|bit} else {bit};
+        if same && bitmap==self.jl1.ack_bitmap && m.flags&4==0 {
+            return None; // this fragment was already ACKed
+        }
+        let ack=jl1::ack(call,m,bitmap)?;
+        self.jl1.ack_hash=hash;self.jl1.ack_msg=m.msg_id;self.jl1.ack_bitmap=bitmap;
+        Some(ack)
+    }
     pub fn jl1_finished(&mut self,ok:bool) {
         self.jl1.pending=None;self.jl1.busy=false;self.jl1.stop=false;
         self.jl1.status=if ok {2}else{3};
+    }
+}
+
+/// Log one received frame in the event log: the head record, then DEC-4.5
+/// part records for text past one record's 64 characters (up to the whole
+/// MAX_RX_TEXT), so the detail shows the full text. Parts stop at the first
+/// refused record, as a long page's do. Returns false when even the head was
+/// refused. Every frame is logged, directed to another station included.
+pub fn log_message(m:&Message,freq:u32,slot:u8,log:&mut dyn FnMut(&Event)->bool)->bool {
+    let text=m.text();
+    let head=Event{src:Src::Jl1,ago_s:0,freq,slot,unread:true,id:m.msg_id as u32,x:0,y:0,pos:None,
+        part:if text.len()>64 {PART_LONG} else {0},name:Buf::from(m.name()),text:Buf::from(text)};
+    if !log(&head) {return false;}
+    if head.part&PART_LONG!=0 {
+        for (k,chunk) in text.chunks(64).enumerate().skip(1).take(3) {
+            let e=Event{part:k as u8,unread:false,text:Buf::from(chunk),..head};
+            if !log(&e) {break;}
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferrite_core::jl1::{message, Packet};
+    use std::format;
+
+    fn app() -> App {
+        let app = App::new(crate::tests::set(), crate::tests::alert());
+        for &c in b"PD1TWO" { app.set.callsign.push(c); }
+        app
+    }
+    fn crc32(b: &[u8]) -> u32 {
+        let mut c = !0u32;
+        for &x in b { c ^= x as u32; for _ in 0..8 { c = (c >> 1) ^ if c & 1 != 0 { 0xedb88320 } else { 0 }; } }
+        !c
+    }
+    fn frame(src: &[u8], dst: &[u8], kind: u8, flags: u8, id: u16, frag: (u8, u8), payload: &[u8]) -> Message {
+        let mut p = Packet::<512>::empty();
+        let b = &mut p.bytes;
+        b[..11].copy_from_slice(&[0x4a, 0x4c, 0x10 | kind, flags, 0, 7, (id >> 8) as u8, id as u8, frag.0, frag.1, src.len() as u8]);
+        let mut n = 11 + src.len();
+        b[11..n].copy_from_slice(src);
+        b[n] = dst.len() as u8; n += 1;
+        b[n..n + dst.len()].copy_from_slice(dst); n += dst.len();
+        b[n..n + 2].copy_from_slice(&(payload.len() as u16).to_be_bytes()); n += 2;
+        b[n..n + payload.len()].copy_from_slice(payload); n += payload.len();
+        let c = crc32(&b[..n]); b[n..n + 4].copy_from_slice(&c.to_be_bytes());
+        p.len = (n + 4) as u16;
+        message(&p).unwrap()
+    }
+
+    #[test]
+    fn templates_exact_and_sent_with_callsign() {
+        assert_eq!(TEMPLATES, [
+            &b"CQ CQ CQ"[..], b"QRV VOICE", b"QRV JL1", b"QSL", b"ROGER", b"PSE REPEAT",
+            b"STANDBY", b"CALL ME", b"QSY VOICE", b"SIGNAL TEST", b"REPORT PSE",
+            b"ALL OK", b"NEED HELP", b"QRT", b"73", b"BEER TIME",
+        ]);
+        let mut app = app();
+        assert!(app.jl1_enter());
+        for (i, t) in TEMPLATES.iter().enumerate() {
+            assert!(app.jl1_request(Kind::Quick(i as u8)), "template {}", i + 1);
+            let p = app.jl1.pending.take().unwrap();
+            let m = message(&p).unwrap();
+            assert_eq!((m.kind, m.dst()), (jl1::KIND_CHAT, &b"*"[..]));
+            let mut want = b"PD1TWO ".to_vec();
+            want.extend_from_slice(t);
+            assert_eq!(m.text(), &want[..], "template {}", i + 1);
+            app.jl1_finished(true);
+        }
+    }
+
+    #[test]
+    fn favourite_default_and_set() {
+        let mut app = app();
+        assert_eq!(app.jl1_fav(), 1, "default template 02 QRV VOICE");
+        app.jl1_set_fav(15);
+        assert_eq!((app.jl1_fav(), app.set.jl1_fav), (15, 15));
+        app.set.jl1_fav = 200; // a record from elsewhere: read modulo 16
+        assert_eq!(app.jl1_fav(), 8);
+    }
+
+    #[test]
+    fn auto_ack_decision() {
+        let mut app = app();
+        // Directed to this station (also callsign@user): ACK, cumulative bitmap.
+        let m = frame(b"PD1RGW", b"PD1TWO@19PD12", 4, 1, 42, (0, 2), b"one");
+        let a = app.jl1_rx(&m).expect("ACK for directed CHAT to us");
+        assert_eq!(message(&a).unwrap().ack_bitmap, 0b01);
+        // The same fragment again: no second ACK (dedupe)...
+        assert!(app.jl1_rx(&m).is_none());
+        // ...unless flagged a retransmission: the first ACK did not arrive.
+        let retry = frame(b"PD1RGW", b"PD1TWO@19PD12", 4, 1 | 4, 42, (0, 2), b"one");
+        assert!(app.jl1_rx(&retry).is_some());
+        // The next fragment ACKs both.
+        let m2 = frame(b"PD1RGW", b"PD1TWO", 4, 1, 42, (1, 2), b"two");
+        assert_eq!(message(&app.jl1_rx(&m2).unwrap()).unwrap().ack_bitmap, 0b11);
+        // Broadcast and another station's traffic: heard and logged, never ACKed.
+        let heard = app.jl1.heard;
+        assert!(app.jl1_rx(&frame(b"PD1RGW", b"*", 4, 2, 43, (0, 1), b"all")).is_none());
+        assert!(app.jl1_rx(&frame(b"PD1RGW", b"PD9ZZZ", 4, 1, 44, (0, 1), b"them")).is_none());
+        assert_eq!(app.jl1.heard, heard + 2, "both still shown");
+    }
+
+    #[test]
+    fn received_ack_matches_last_send() {
+        let mut app = app();
+        assert!(app.jl1_enter());
+        assert!(app.jl1_request(Kind::Quick(1)));
+        let sent = message(&app.jl1.pending.take().unwrap()).unwrap();
+        app.jl1_finished(true);
+        assert_eq!(app.jl1.status, 2);
+        // An ACK for another message: logged, status untouched.
+        let mut payload = [0u8; 8];
+        payload[..2].copy_from_slice(&999u16.to_be_bytes());
+        payload[5] = 1; payload[6] = 0x80; payload[7] = 255;
+        assert!(app.jl1_rx(&frame(b"PD1RGW", b"PD1TWO", 6, 0, 0, (0, 1), &payload)).is_none());
+        assert_eq!(app.jl1.status, 2);
+        // The ACK for ours: status and toast.
+        payload[..2].copy_from_slice(&sent.msg_id.to_be_bytes());
+        let m = frame(b"PD1RGW", b"PD1TWO", 6, 0, 0, (0, 1), &payload);
+        assert_eq!(m.text(), format!("ACK PD1RGW > PD1TWO msg {}", sent.msg_id).as_bytes());
+        assert!(app.jl1_rx(&m).is_none());
+        assert_eq!(app.jl1.status, 4);
+    }
+
+    #[test]
+    fn long_message_logs_in_parts_whole() {
+        let text = b"een aap die geen banananen eet is geen aap die van het leven geniet";
+        let m = frame(b"PD1TWO@19PD12", b"PD1RGW", 4, 1, 42, (0, 1), text);
+        let mut events = std::vec::Vec::new();
+        assert!(log_message(&m, 43_475_000, 2, &mut |e| { events.push(*e); true }));
+        assert_eq!(events.len(), 2, "head plus one part");
+        assert_eq!(events[0].part, PART_LONG);
+        assert!(events[0].unread && !events[1].unread && events[1].is_part());
+        let mut whole = events[0].text.as_bytes().to_vec();
+        whole.extend_from_slice(events[1].text.as_bytes());
+        assert_eq!(whole, m.text());
+        assert_eq!(events[0].name.as_bytes(), b"PD1TWO@19PD12");
+        // A short message is one whole record.
+        let m = frame(b"PD1RGW", b"*", 4, 2, 1, (0, 1), b"short");
+        let mut n = 0;
+        assert!(log_message(&m, 43_475_000, 2, &mut |e| { n += 1; assert_eq!(e.part, 0); true }));
+        assert_eq!(n, 1);
     }
 }

@@ -76,20 +76,21 @@ pub fn log_parts(head: &Event, p: &Page, log: &mut dyn FnMut(&Event) -> bool) {
     }
 }
 
-/// DEC-4.5: event `i`'s whole text into `out`: its own, then for a long page's first record its later parts, from
-/// the next [`PART_LOOK`] newer records (the same capcode, parts 1, 2, 3 in turn). Stops at a missing part, or at
-/// another page from the same capcode that isn't a part. The parts' records are read one at a time here, so only
-/// `out` (240 bytes) is held by the caller.
+/// DEC-4.5: event `i`'s whole text into `out`: its own, then for a long event's first record (a page's, or a
+/// JL1 message's) its later parts, from the next [`PART_LOOK`] newer records (the same source and id -- a page's
+/// capcode, a JL1 message's msgId -- parts 1, 2, 3 in turn). Stops at a missing part, or at another event from
+/// the same source and id that isn't a part. The parts' records are read one at a time here, so only `out`
+/// (256 bytes) is held by the caller.
 #[inline(never)]
-pub fn page_text(d: &dyn crate::data::Data, i: u16, head: &Event, out: &mut Buf<{ crate::data::PAGE_MAX }>) {
+pub fn page_text(d: &dyn crate::data::Data, i: u16, head: &Event, out: &mut Buf<{ crate::data::LONG_MAX }>) {
     out.set(head.text.as_bytes());
-    if !head.src.is_pager() || head.part & crate::data::PART_LONG == 0 {
+    if !(head.src.is_pager() || head.src == Src::Jl1) || head.part & crate::data::PART_LONG == 0 {
         return;
     }
     let mut want = 1;
     for j in (i.saturating_sub(PART_LOOK)..i).rev() {
         let Some(e) = d.event(j) else { continue };
-        if !e.src.is_pager() || e.id != head.id {
+        if e.src != head.src || e.id != head.id {
             continue; // another event in between
         }
         if e.part & 3 != want {

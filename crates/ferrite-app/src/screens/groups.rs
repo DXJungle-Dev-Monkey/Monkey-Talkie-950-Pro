@@ -275,7 +275,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 26] = [
         "Decode|Off|", txtc!("JL1 decoder on slot C; takes C from APRS or Pager."),
         "Frequency|434.750|", txtc!("The JL1 channel, FM wide; OK types it."),
         "Messages||", txtc!("JL1 messages heard, newest first."),
-        "JL1 Tool||", txtc!("Send CQ, free text or QRV voice."),
+        "JL1 Tool||", txtc!("Send CQ, free text or a quick template."),
     )),
     ((5, 5), items!(
         "SSID|7 Handheld|", txtc!("0-15 after your callsign."),

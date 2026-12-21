@@ -1,22 +1,24 @@
 //! DX Jungle JL1 FM terminal -- MENU 0 3 9.
 use super::{Cx,Hints,View,shared::*};
-use crate::{App,Screen,hints,chan::ChannelStore,jl1::Kind,keys::{KeyEvent,Press}};
+use crate::{App,Screen,hints,chan::ChannelStore,jl1::{Kind,TEMPLATES},keys::{KeyEvent,Press}};
 use ferrite_core::{keys::Key,jl1::MAX_TEXT};
 use ferrite_ui::{assets::*,gfx::*,panel::Panel,text::Buf,widgets as w};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Hash)]
 pub struct Jl1 {
-    page:u8, // 0 terminal; 1 menu (1 log, 2 free text, 3 CQ, 4 QRV voice); 2 message edit; 3 frequency entry
+    page:u8, // 0 terminal; 1 menu (1 log, 2 free text, 3 CQ, 4 quick send); 2 message edit; 3 frequency entry; 4 quick send list
     pick:u8,
+    quick:u8, // the selected template, 0-15
+    qdigit:u8, // a typed first digit + 1 (01-16), 0 none
     last:u8,
     tapped:u32,
     letters:u8,
     digits:u8,
     freq:u32,
 }
-crate::screens::shared::mix_fields!(Jl1 { page, pick, last, tapped, letters, digits, freq });
+crate::screens::shared::mix_fields!(Jl1 { page, pick, quick, qdigit, last, tapped, letters, digits, freq });
 impl Jl1 {
-    fn terminal()->Self {Self{page:0,pick:0,last:0,tapped:0,letters:0,digits:0,freq:0}}
+    fn terminal()->Self {Self{page:0,pick:0,quick:0,qdigit:0,last:0,tapped:0,letters:0,digits:0,freq:0}}
     fn set(self,app:&mut App) {app.screen=Screen::Jl1(self);}
 }
 pub fn open(app:&mut App)->Screen {
@@ -28,11 +30,16 @@ impl View for Jl1 {
     fn own_arrows(self)->bool {true}
     fn own_side1(self)->bool {true}
     fn ptt(self,app:&mut App,down:bool) {
-        if down && !app.jl1.busy && self.page==0 {Self{page:1,..self}.set(app);}
+        if !down || app.jl1.busy {return;}
+        // On the terminal PTT opens the menu; in Quick Send it sends the
+        // favourite at once (the list's * marks it).
+        if self.page==0 {Self{page:1,..self}.set(app);}
+        else if self.page==4 && app.jl1_request(Kind::Quick(app.jl1_fav())) {Self::terminal().set(app);}
     }
     fn knob(self,app:&mut App,d:i32,_:&impl ChannelStore) {
         if app.jl1.busy {return;}
         if self.page==1 {Self{pick:(self.pick as i32+d).rem_euclid(4) as u8,..self}.set(app);}
+        if self.page==4 {Self{quick:(self.quick as i32+d).rem_euclid(16) as u8,qdigit:0,..self}.set(app);}
         if self.page==0 {
             let f=(app.jl1.freq as i64+1250*d as i64).clamp(0,u32::MAX as i64) as u32;
             app.jl1_freq(f);
@@ -59,7 +66,21 @@ impl View for Jl1 {
             }
             (1,Key::Menu) if self.pick==1=>Self{page:2,last:0,..self}.set(app),
             (1,Key::Menu) if self.pick==2=>{if app.jl1_request(Kind::Cq){Self::terminal().set(app);}}
-            (1,Key::Menu)=>{if app.jl1_request(Kind::Qrv){Self::terminal().set(app);}}
+            (1,Key::Menu)=>Self{page:4,quick:app.jl1_fav(),qdigit:0,..self}.set(app),
+            (4,Key::Exit) if self.qdigit!=0=>Self{qdigit:0,..self}.set(app),
+            (4,Key::Exit)=>Self{page:1,pick:3,..self}.set(app),
+            (4,Key::Up|Key::Left)=>self.knob(app,-1,st),
+            (4,Key::Down|Key::Right)=>self.knob(app,1,st),
+            (4,Key::Star)=>{app.jl1_set_fav(self.quick);self.set(app);}
+            (4,Key::Menu)=>{if app.jl1_request(Kind::Quick(self.quick)){Self::terminal().set(app);}}
+            (4,Key::Digit(d)) if d<10=>{
+                if self.qdigit==0 {Self{qdigit:d+1,..self}.set(app);}
+                else {
+                    let n=(self.qdigit-1)*10+d;
+                    if (1..=16).contains(&n) {Self{quick:n-1,qdigit:0,..self}.set(app);}
+                    else {Self{qdigit:d+1,..self}.set(app);}
+                }
+            }
             (2,Key::Menu)=>{if app.jl1_request(Kind::Free){Self::terminal().set(app);}}
             (2,Key::Exit)=>{
                 if app.jl1.len>0 {app.jl1.len-=1;self.last=0;self.set(app);}
@@ -87,6 +108,7 @@ impl View for Jl1 {
         if app.jl1.busy {hints!("BACK" "Stop")} else {
             match self.page {
                 1=>hints!(UD "Select","OK" "Choose","BACK" "Back"),
+                4=>hints!(UD "Select","OK" "Send","*" "Favourite"),
                 2=>hints!("*" "ABC/123","#" "Space","OK" "Send"),
                 3=>hints!("0-9" "MHz","OK" "Set","BACK" "Del"),
                 _=>hints!("PTT" "Menu","#" "Freq",LR "Tune"),
@@ -111,7 +133,7 @@ impl View for Jl1 {
         // the whole page over SPI each time (that made the tool feel slow, worst after the log,
         // whose regions it also had to repaint). It lives in its own small band below.
         let state=&app.jl1;
-        let hash=Mix::new().h(&self).h(&state.version).h(&state.status).h(&state.len).h(&state.draft).h(&state.unseen).h(&app.jl1_decoder_on()).get();
+        let hash=Mix::new().h(&self).h(&state.version).h(&state.status).h(&state.len).h(&state.draft).h(&state.unseen).h(&app.jl1_decoder_on()).h(&app.set.jl1_fav).get();
         let body=app.dirty(R_PAGE,hash);
         if body {
         let s=&app.jl1;
@@ -122,7 +144,7 @@ impl View for Jl1 {
                 // blue text alone is invisible in the night theme, where
                 // BLUE and TEXT are the same ink. Nothing greys out: sending
                 // is never refused for a carrier, it is only noted.
-                let items:[&[u8];4]=[b"1  Event log",b"2  Free text",b"3  CQ",b"4  QRV voice"];
+                let items:[&[u8];4]=[b"1  Event log",b"2  Free text",b"3  CQ",b"4  Quick send"];
                 for (i,label) in items.iter().enumerate() {
                     let y=113+i as i32*30;
                     if self.pick==i as u8 { lcd.fill(0,y-19,240,28,BLUE); }
@@ -130,6 +152,26 @@ impl View for Jl1 {
                     lcd.text4(8,y,label,&UI_15B,fg,if self.pick==i as u8 {BLUE}else{BG});
                 }
                 lcd.text4(8,263,app.set.callsign.as_bytes(),&UI_12,SUB,BG);
+            } else if self.page==4 {
+                lcd.text4(8,84,b"Quick send",&UI_15B,TEXT,BG);
+                lcd.text4(8,102,b"PTT sends the * favourite",&UI_12,SUB,BG);
+                // Seven rows of the sixteen, the window following the selection.
+                let first=(self.quick as i32-3).clamp(0,9) as usize;
+                for row in 0..7usize {
+                    let i=first+row;
+                    let y=128+row as i32*24;
+                    let sel=self.quick as usize==i;
+                    if sel {lcd.fill(0,y-17,240,23,BLUE);}
+                    let mut b=Buf::<24>::new();
+                    b.push(&[b'0'+((i+1)/10) as u8,b'0'+((i+1)%10) as u8,b' ']);b.push(TEMPLATES[i]);
+                    if app.jl1_fav() as usize==i {b.push(b" *");}
+                    lcd.text4(8,y,b.as_bytes(),&UI_15B,if sel {BLUE_FG}else{TEXT},if sel {BLUE}else{BG});
+                }
+                if self.qdigit!=0 {
+                    let mut b=Buf::<8>::new();
+                    let _=ufmt::uwrite!(b,"{}_",self.qdigit-1);
+                    lcd.text4(200,84,b.as_bytes(),&UI_15B,BLUE,BG);
+                }
             } else if self.page==2 {
                 lcd.text4(8,84,b"Free text - one packet",&UI_15B,TEXT,BG);
                 let mut b=Buf::<24>::new();
@@ -151,7 +193,7 @@ impl View for Jl1 {
                 if s.unseen>0 {let _=ufmt::uwrite!(b,"{} new in Event log",s.unseen);}
                 else {let _=ufmt::uwrite!(b,"No new messages");}
                 lcd.text4(8,136,b.as_bytes(),&UI_12,SUB,BG);
-                lcd.text4(8,160,b"PTT: log / text / CQ / QRV",&UI_12,DIM,BG);
+                lcd.text4(8,160,b"PTT: log / text / CQ / quick",&UI_12,DIM,BG);
                 let raw:&[u8]=if app.jl1_decoder_on() {b"Raw audio, speaker muted"}else{b"Raw audio to decoder"};
                 lcd.text4(8,182,raw,&UI_12,SUB,BG);
                 if s.len>0 {
@@ -168,7 +210,7 @@ impl View for Jl1 {
             if body || app.dirty(R_NOTE,sh) {
                 app.dirty(R_NOTE,sh);
                 if self.page==0 {
-                    let status:&[u8]=match status_n {1=>b"TX: sending...",2=>b"Sent (unconfirmed) - RX",3=>b"Stopped / refused - RX",_=>if carrier {b"RX: carrier"}else{b"RX: listening"}};
+                    let status:&[u8]=match status_n {1=>b"TX: sending...",2=>b"Sent (unconfirmed) - RX",3=>b"Stopped / refused - RX",4=>b"ACK received - RX",_=>if carrier {b"RX: carrier"}else{b"RX: listening"}};
                     let fg=if busy {RED}else if carrier {AMBER}else{TEXT};
                     ferrite_ui::canvas::banded(lcd,0,88,240,24,BG,|lcd|{
                         lcd.text4(8,106,status,&UI_15B,fg,BG);

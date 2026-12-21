@@ -194,7 +194,7 @@ macro_rules! settings_fields {
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
             tx_hpf, preemph, rx_hpf, deemph, spk_gain, permit_vol, rx_gate,
             // Keep Ferrite's 0.9.15 fields in their original positions; DX Jungle fields append after them.
-            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq,
+            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq, jl1_fav,
         } }
     };
 }
@@ -434,9 +434,9 @@ pub(crate) const BYTES_0915: usize = 2;
 #[cfg(test)]
 pub(crate) const P2000_BYTES: usize = 1 + 4 + 4;
 
-/// DX Jungle: JL1 decoder on/off and frequency appended after the P2000 settings.
+/// DX Jungle: JL1 decoder on/off, frequency and Quick Send favourite appended after the P2000 settings.
 #[cfg(test)]
-pub(crate) const JL1_BYTES: usize = 1 + 4;
+pub(crate) const JL1_BYTES: usize = 1 + 4 + 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -631,6 +631,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The JL1 Quick Send favourite is appended to the record: it round-trips,
+    /// and a record from before it (one byte shorter) loads the default,
+    /// template 02 QRV VOICE.
+    #[test]
+    fn jl1_favourite_appended_old_records_default() {
+        let a = Settings { jl1_fav: 15, ..Settings::DEFAULT };
+        let rec = saved(&a);
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&rec));
+        assert_eq!(b.jl1_fav, 15);
+        let mut old = Settings::DEFAULT;
+        old.load(&mut SliceSource(&rec[..rec.len() - 1]));
+        assert_eq!(old.jl1_fav, Settings::DEFAULT.jl1_fav);
+        assert_eq!(old.jl1_fav, 1);
     }
 
     #[test]

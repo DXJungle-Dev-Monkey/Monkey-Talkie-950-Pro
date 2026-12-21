@@ -1,10 +1,21 @@
 //! JungleLink JL1, copyright (c) 2026 DX Jungle.
 //! SPDX-License-Identifier: GPL-3.0-or-later
 //! FM-only radio port of DX Jungle's junglelink-{protocol,modem}.mjs.
-//! Wire format unchanged; no session, ACK, relay or automatic TX in this tool.
+//! Wire format unchanged; no session or relay. Directed CHAT to this station
+//! is ACKed (the one automatic transmission, as in the web session).
 
 pub const MAX_PACKET: usize = 512;
 pub const MAX_TEXT: usize = 64;
+/// Display text kept for one received frame: a whole web fragment (180 bytes)
+/// plus its "SRC > DST: " heading fits, and four 64-byte event-log records
+/// (DEC-4.5 part records) hold it exactly. Longer is cut with a trailing
+/// "...", never silently.
+pub const MAX_RX_TEXT: usize = 256;
+/// Frame types this tool shows (web JL_TYPES).
+pub const KIND_HELLO: u8 = 1;
+pub const KIND_CHAT: u8 = 4;
+pub const KIND_CQ: u8 = 5;
+pub const KIND_ACK: u8 = 6;
 pub const MAX_TX: usize = 18 + 10 + 1 + MAX_TEXT;
 pub const SYM: usize = 320;
 const N: usize = 256;
@@ -34,16 +45,38 @@ impl<const CAP: usize> Packet<CAP> {
 /// Short broadcast TX must not carry a 512-byte RX buffer through the UI,
 /// signal, and interrupt future.
 pub type TxPacket = Packet<MAX_TX>;
+/// One received frame, decoded for display: who sent it, who it was for, and
+/// the text as the event log shows it (directed CHAT carries its
+/// "SRC > DST: " heading, so a message for another station reads as such).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Message {
-    pub name: [u8; 20],
-    pub text: [u8; MAX_TEXT],
+    pub name: [u8; 32],
+    pub dst: [u8; 32],
+    pub text: [u8; MAX_RX_TEXT],
     pub name_len: u8,
-    pub text_len: u8,
+    pub dst_len: u8,
+    pub text_len: u16,
+    pub kind: u8,
+    pub flags: u8,
+    pub session: u16,
+    pub msg_id: u16,
+    pub frag_idx: u8,
+    pub frag_count: u8,
+    /// KIND_ACK only: the message and fragments it acknowledges.
+    pub ack_msg_id: u16,
+    pub ack_bitmap: u32,
 }
 impl Message {
     pub fn name(&self) -> &[u8] { &self.name[..self.name_len as usize] }
+    pub fn dst(&self) -> &[u8] { &self.dst[..self.dst_len as usize] }
     pub fn text(&self) -> &[u8] { &self.text[..self.text_len as usize] }
+    /// Addressed to this station: dst is the callsign, or callsign@user.
+    /// Broadcast ("*") and groups ("@...") are not.
+    pub fn to_call(&self, call: &[u8]) -> bool { directed_to(self.dst(), call) }
+}
+/// Whether `dst` names the station `call` (itself, or call@user).
+pub fn directed_to(dst: &[u8], call: &[u8]) -> bool {
+    !call.is_empty() && (dst == call || (dst.len() > call.len() && &dst[..call.len()] == call && dst[call.len()] == b'@'))
 }
 fn crc32(b: &[u8]) -> u32 {
     let mut c = !0u32;
@@ -78,22 +111,45 @@ static IDENTITY_ASCII: [u8; 256] = {
 fn call_ok(call: &[u8]) -> bool {
     (2..=10).contains(&call.len()) && call.iter().all(|&c| IDENTITY_ASCII[c as usize] & 1 != 0)
 }
-/// CQ announcement or a single CHAT fragment to '*'. No acknowledgement or retry.
+fn frame(src: &[u8], dst: &[u8], kind: u8, flags: u8, session: u16, id: u16, payload: &[u8]) -> Option<TxPacket> {
+    let mut p = TxPacket::empty();
+    let b = &mut p.bytes;
+    let n = 11 + src.len() + 1 + dst.len() + 2 + payload.len();
+    if n + 4 > b.len() { return None; }
+    b[..11].copy_from_slice(&[0x4a, 0x4c, 0x10 | kind, flags,
+        (session >> 8) as u8, session as u8, (id >> 8) as u8, id as u8, 0, 1, src.len() as u8]);
+    let mut at = 11 + src.len();
+    b[11..at].copy_from_slice(src);
+    b[at] = dst.len() as u8; at += 1;
+    b[at..at + dst.len()].copy_from_slice(dst); at += dst.len();
+    b[at..at + 2].copy_from_slice(&(payload.len() as u16).to_be_bytes()); at += 2;
+    b[at..at + payload.len()].copy_from_slice(payload); at += payload.len();
+    debug_assert_eq!(at, n);
+    let c = crc32(&b[..at]); b[at..at + 4].copy_from_slice(&c.to_be_bytes());
+    p.len = (at + 4) as u16;
+    Some(p)
+}
+/// CQ announcement or a single CHAT fragment to '*'. Broadcast is never
+/// ACKed and never retried (web: BROADCAST flag, fire-and-forget).
 pub fn broadcast(call: &[u8], text: &[u8], id: u16, cq: bool) -> Option<TxPacket> {
     if !call_ok(call) || text.is_empty() || text.len() > MAX_TEXT ||
         !text.iter().all(|&b| (32..127).contains(&b)) { return None; }
-    let mut p = TxPacket::empty();
-    let b = &mut p.bytes;
-    b[..11].copy_from_slice(&[0x4a, 0x4c, if cq { 0x15 } else { 0x14 }, 2, 0, 0,
-        if cq { 0 } else { (id >> 8) as u8 }, if cq { 0 } else { id as u8 }, 0, 1, call.len() as u8]);
-    let mut n = 11 + call.len();
-    b[11..n].copy_from_slice(call);
-    b[n..n+2].copy_from_slice(&[1,b'*']); n += 2;
-    b[n..n+2].copy_from_slice(&(text.len() as u16).to_be_bytes()); n += 2;
-    b[n..n+text.len()].copy_from_slice(text); n += text.len();
-    let c = crc32(&b[..n]); b[n..n+4].copy_from_slice(&c.to_be_bytes());
-    p.len = (n+4) as u16;
-    Some(p)
+    frame(call, b"*", if cq { KIND_CQ } else { KIND_CHAT }, 2, 0, if cq { 0 } else { id }, text)
+}
+/// The ACK for a directed CHAT frame addressed to this station, in the web
+/// format: type ACK, the frame's session, payload acked msgId u16 BE,
+/// received-fragment bitmap u32 BE, SNR unknown (0x80), no speed suggestion
+/// (255). None for broadcast, another station's traffic, or our own echo.
+pub fn ack(call: &[u8], m: &Message, bitmap: u32) -> Option<TxPacket> {
+    if !call_ok(call) || m.kind != KIND_CHAT || !m.to_call(call) || directed_to(m.name(), call) {
+        return None;
+    }
+    let mut payload = [0u8; 8];
+    payload[..2].copy_from_slice(&m.msg_id.to_be_bytes());
+    payload[2..6].copy_from_slice(&bitmap.to_be_bytes());
+    payload[6] = 0x80;
+    payload[7] = 255;
+    frame(call, m.name(), KIND_ACK, 0, m.session, 0, &payload)
 }
 fn identity(b: &[u8], source: bool) -> bool {
     if b.is_empty() || b.len() > 32 { return false; }
@@ -122,16 +178,20 @@ fn identity(b: &[u8], source: bool) -> bool {
     let valid_call = (call_len >= 2 && call_len <= 16) || (!source && call_len == 0 && suffix);
     valid_call && (!suffix || (user_len >= 1 && user_len <= 20))
 }
-/// Validate CRC, length and identity before showing a frame. Only human-readable
-/// CQ, CHAT and HELLO are exposed; fragments are labelled, never auto-replied to.
-/// Limit display to 64 bytes; non-ASCII is substituted for the radio's font.
+/// Validate CRC, length and identity before showing a frame. HELLO, CHAT, CQ
+/// and ACK are exposed, whoever they are addressed to: directed traffic for
+/// another station is shown with its heading, never filtered out. Fragments
+/// are labelled "[Part i/n]" and shown as they arrive (no reassembly: a
+/// fragment's whole text is kept, so nothing is lost to a missing part).
+/// Display text is capped at MAX_RX_TEXT with an explicit trailing "...";
+/// non-ASCII is substituted for the radio's font.
 pub fn message<const CAP: usize>(p: &Packet<CAP>) -> Option<Message> {
     let b = p.data();
     if b.len() < 21 || b[..2] != [0x4a,0x4c] || b[2] >> 4 != 1 { return None; }
     let n = b.len()-4;
     if crc32(&b[..n]).to_be_bytes() != b[n..] { return None; }
     let kind = b[2]&15;
-    if !matches!(kind,1|4|5) || b[9] == 0 || b[9] > 24 || b[8] >= b[9] { return None; }
+    if !matches!(kind,KIND_HELLO|KIND_CHAT|KIND_CQ|KIND_ACK) || b[9] == 0 || b[9] > 24 || b[8] >= b[9] { return None; }
     let s = 11 + b[10] as usize;
     if s >= n || !identity(&b[11..s],true) { return None; }
     let d = s+1+b[s] as usize;
@@ -139,19 +199,63 @@ pub fn message<const CAP: usize>(p: &Packet<CAP>) -> Option<Message> {
     let l = u16::from_be_bytes([b[d],b[d+1]]) as usize;
     if d+2+l != n { return None; }
     let mut text = &b[d+2..n];
-    let mut m = Message { name:[0;20], text:[0;MAX_TEXT], name_len:0,text_len:0 };
-    let src = &b[11..s];
-    let sn = src.len().min(20); m.name[..sn].copy_from_slice(&src[..sn]); m.name_len=sn as u8;
-    let prefix: &[u8] = if kind == 1 {
-        if text.len() < 9 { return None; }
-        text=&text[9..]; b"HELLO "
-    } else if kind == 5 { b"CQ " } else if b[9]>1 { b"[Part] " } else if &b[s+1..d] != b"*" { b"[To] " } else { b"" };
-    let mut k=0;
-    for &x in prefix.iter().chain(text) {
-        if k == MAX_TEXT { m.text[MAX_TEXT-3..].copy_from_slice(b"..."); break; }
-        m.text[k]=if (32..127).contains(&x) {x} else {b'?'}; k+=1;
+    let (src, dst) = (&b[11..s], &b[s+1..d]);
+    let mut m = Message { name:[0;32], dst:[0;32], text:[0;MAX_RX_TEXT], name_len:0, dst_len:0,
+        text_len:0, kind, flags:b[3], session:u16::from_be_bytes([b[4],b[5]]),
+        msg_id:u16::from_be_bytes([b[6],b[7]]), frag_idx:b[8], frag_count:b[9],
+        ack_msg_id:0, ack_bitmap:0 };
+    m.name[..src.len()].copy_from_slice(src); m.name_len = src.len() as u8;
+    m.dst[..dst.len()].copy_from_slice(dst); m.dst_len = dst.len() as u8;
+    // The heading, built in place: "[Part i/n] " first, then by kind.
+    let mut k = 0usize;
+    let mut put = |m: &mut Message, bytes: &[u8]| {
+        for &x in bytes {
+            if k < MAX_RX_TEXT { m.text[k] = if (32..127).contains(&x) { x } else { b'?' }; }
+            k += 1;
+        }
+    };
+    if b[9] > 1 {
+        // "[Part 12/24] " without formatting machinery in the DSP path.
+        let mut head = *b"[Part 00/00] ";
+        head[6] = b'0' + (b[8] + 1) / 10; head[7] = b'0' + (b[8] + 1) % 10;
+        head[9] = b'0' + b[9] / 10; head[10] = b'0' + b[9] % 10;
+        put(&mut m, &head);
     }
-    m.text_len=k as u8; Some(m)
+    match kind {
+        KIND_HELLO => {
+            if text.len() < 9 { return None; }
+            text = &text[9..];
+            put(&mut m, b"HELLO ");
+            put(&mut m, text);
+        }
+        KIND_CQ => { put(&mut m, b"CQ "); put(&mut m, text); }
+        KIND_ACK => {
+            if text.len() < 8 { return None; }
+            m.ack_msg_id = u16::from_be_bytes([text[0], text[1]]);
+            m.ack_bitmap = u32::from_be_bytes([text[2], text[3], text[4], text[5]]);
+            put(&mut m, b"ACK ");
+            put(&mut m, src); put(&mut m, b" > "); put(&mut m, dst);
+            put(&mut m, b" msg ");
+            // The acked id in decimal, no formatting machinery.
+            let mut id = m.ack_msg_id;
+            let mut digits = [0u8; 5]; let mut nd = 0;
+            loop { digits[nd] = b'0' + (id % 10) as u8; nd += 1; id /= 10; if id == 0 { break; } }
+            digits[..nd].reverse();
+            put(&mut m, &digits[..nd]);
+        }
+        _ => {
+            if dst != b"*" {
+                put(&mut m, src); put(&mut m, b" > "); put(&mut m, dst); put(&mut m, b": ");
+            }
+            put(&mut m, text);
+        }
+    }
+    if k > MAX_RX_TEXT {
+        m.text[MAX_RX_TEXT-3..].copy_from_slice(b"...");
+        k = MAX_RX_TEXT;
+    }
+    m.text_len = k as u16;
+    Some(m)
 }
 fn parity(x: u8) -> u8 { (x.count_ones() & 1) as u8 }
 fn scramble(i: usize) -> u8 {

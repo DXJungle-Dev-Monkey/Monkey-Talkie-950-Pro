@@ -110,6 +110,9 @@ pub struct EventHead {
 pub const PART_LONG: u8 = 0x80;
 /// A long page's whole text: four records' text fields, cut at [`ferrite_core::decoders::PAGE_TEXT`] (DEC-4.5).
 pub const PAGE_MAX: usize = ferrite_core::decoders::PAGE_TEXT;
+/// A long event's whole text (a page's, or a JL1 message's): four records'
+/// 64-character text fields.
+pub const LONG_MAX: usize = 256;
 
 impl Event {
     /// A long page's later record (DEC-4.5): never a row of its own, never unread.
