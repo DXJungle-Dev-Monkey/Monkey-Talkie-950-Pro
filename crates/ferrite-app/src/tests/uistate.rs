@@ -539,7 +539,7 @@ card A active=1 head="VFO · VHF" state="idle" freq=146.52000 name="" mode="FM" 
 card B active=0 head="VFO · UHF" state="idle" freq=443.47500 name="" mode="FM" tone="" shift="" power="No TX" s="+60" meter=20 rx=0 scan=0 kind=slot
 card C active=0 head="VFO · Airband" state="off" freq=118.95000 name="" mode="AM" tone="" shift="" power="No TX" s="+60" meter=20 rx=0 scan=0 kind=slot
 hints "Hold ABC" "Edit" "OK" "Quick" "<>" "Band"
-firmware version=VER monkey=v1.0.8 build=BUILD official=0 tx=1 bench=0 dry=0 region=0
+firmware version=VER monkey=v1.0.9 build=BUILD official=0 tx=1 bench=0 dry=0 region=0
 mcu idcode=0x700 ok=0 uid="00000000000000000000" mhz=120 temp=-3 stack_free=1234 ram_statics=5678 decoder_gap=0
 flash id=0x0 mb=0 store=unknown layout=3 found=3
 cal state=unknown fault=none at=1,2,3 battery_trim=-4

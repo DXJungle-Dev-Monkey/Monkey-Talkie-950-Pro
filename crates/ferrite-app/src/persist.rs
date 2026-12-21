@@ -205,8 +205,33 @@ impl Persist for Settings {
         unsafe { table_save((self as *const Settings).cast(), (&Settings::DEFAULT as *const Settings).cast(), &SETTINGS, s) }
     }
     fn load(&mut self, r: &mut dyn Source) {
+        // DX Jungle: P2000 FLEX is the fresh-setup default (Settings::DEFAULT),
+        // but a record written before the P2000 fields existed must not flip a
+        // saved POCSAG setup to FLEX just because the appended byte is absent.
+        // Count what the record actually held: a non-empty record that ends
+        // before the P2000 fields keeps POCSAG; an empty one (fresh setup)
+        // and a full record keep the default / their saved values.
+        struct Counting<'a> {
+            inner: &'a mut dyn Source,
+            n: usize,
+        }
+        impl Source for Counting<'_> {
+            fn take(&mut self, out: &mut [u8]) -> bool {
+                let ok = self.inner.take(out);
+                if ok {
+                    self.n += out.len();
+                }
+                ok
+            }
+        }
+        let mut full = Count(0);
+        Settings::DEFAULT.save(&mut full);
+        let mut counting = Counting { inner: r, n: 0 };
         // SAFETY: as in `save`.
-        unsafe { table_load((self as *mut Settings).cast(), (&Settings::DEFAULT as *const Settings).cast(), &SETTINGS, r) }
+        unsafe { table_load((self as *mut Settings).cast(), (&Settings::DEFAULT as *const Settings).cast(), &SETTINGS, &mut counting) }
+        if counting.n > 0 && counting.n + P2000_BYTES + JL1_BYTES <= full.0 {
+            self.p2000_mode = false;
+        }
     }
 }
 
@@ -431,11 +456,9 @@ pub(crate) const SPK_GAIN_BYTES: usize = 1;
 pub(crate) const BYTES_0915: usize = 2;
 
 /// DX Jungle: P2000 mode, frequency and capcode appended after Ferrite 0.9.15 settings.
-#[cfg(test)]
 pub(crate) const P2000_BYTES: usize = 1 + 4 + 4;
 
 /// DX Jungle: JL1 decoder on/off, frequency and Quick Send favourite appended after the P2000 settings.
-#[cfg(test)]
 pub(crate) const JL1_BYTES: usize = 1 + 4 + 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
@@ -627,10 +650,43 @@ mod tests {
                     let (mut a, mut b) = (start, old::Old(start));
                     a.load(&mut SliceSource(&rec[..n]));
                     b.load(&mut SliceSource(&rec[..n]));
-                    assert!(a == b.0, "a record cut to {n} bytes loads differently");
+                    // DX Jungle migration guard: a non-empty record ending before the
+                    // appended P2000 fields loads with p2000_mode forced off.
+                    let expect = if n > 0 && n + P2000_BYTES + JL1_BYTES <= base.len() {
+                        Settings { p2000_mode: false, ..b.0 }
+                    } else {
+                        b.0
+                    };
+                    assert!(a == expect, "a record cut to {n} bytes loads differently");
                 }
             }
         }
+    }
+
+    /// DX Jungle: P2000 FLEX is the fresh-setup default decoder, JL1 off; a
+    /// saved record's own choice wins, and a record from before the P2000
+    /// fields does not flip a saved POCSAG setup to FLEX.
+    #[test]
+    fn p2000_is_the_fresh_default_and_saved_choices_win() {
+        assert!(Settings::FRESH.pocsag_on && Settings::FRESH.p2000_mode);
+        assert_eq!(Settings::FRESH.p2000_freq, 16_965_000); // 169.650 MHz
+        assert!(!Settings::FRESH.jl1_on);
+        assert_eq!(Settings::FRESH.aprs_select(), 4); // Pager holds slot C
+        // DEFAULT (the base a record loads over) keeps every decoder off.
+        assert!(!Settings::DEFAULT.pocsag_on && !Settings::DEFAULT.p2000_mode && !Settings::DEFAULT.jl1_on);
+        // Saved choice wins: pager off, JL1 on.
+        let saved_choice = Settings { pocsag_on: false, p2000_mode: false, jl1_on: true, ..Settings::DEFAULT };
+        let rec = saved(&saved_choice);
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&rec));
+        assert!(!b.pocsag_on && !b.p2000_mode && b.jl1_on);
+        // Pre-P2000 record (P2000+JL1 bytes absent) with POCSAG saved on:
+        // stays POCSAG, not flipped to FLEX.
+        let pocsag = Settings { pocsag_on: true, p2000_mode: false, ..Settings::DEFAULT };
+        let rec = saved(&pocsag);
+        let mut old = Settings::FRESH;
+        old.load(&mut SliceSource(&rec[..rec.len() - P2000_BYTES - JL1_BYTES]));
+        assert!(old.pocsag_on && !old.p2000_mode && !old.jl1_on);
     }
 
     /// The JL1 Quick Send favourite is appended to the record: it round-trips,
@@ -748,7 +804,7 @@ mod tests {
         let old = &v.0[..v.0.len() - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES]; // as the firmware before this saved it
         let mut b = Settings::DEFAULT;
         b.load(&mut SliceSource(old));
-        assert_eq!(b, a, "the old record's card loads unchanged");
+        assert_eq!(b, Settings { p2000_mode: false, ..a }, "the old record's card loads unchanged (pre-P2000 record: no FLEX flip)");
         for i in 0..3 {
             assert_eq!(b.owner_line(i), a.owner_line(i));
         }
@@ -782,7 +838,7 @@ mod tests {
     /// with Tracker off and the port Bluetooth, so no radio starts beaconing on its own after the update.
     #[test]
     fn tracker_and_kiss_port_round_trip() {
-        let a = Settings { tracker: true, kiss_via: 1, ..Settings::DEFAULT };
+        let a = Settings { tracker: true, kiss_via: 1, pocsag_on: false, p2000_mode: false, ..Settings::DEFAULT }; // pager off: the fresh default would hold slot C
         let mut v = Vec2(std::vec::Vec::new());
         a.save(&mut v);
         let mut b = Settings::DEFAULT;

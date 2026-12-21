@@ -748,6 +748,13 @@ impl Settings {
         rx_gate: true,
     };
 
+    /// DX Jungle: a fresh setup's settings (no saved record, or a settings
+    /// reset): P2000 FLEX is the default slot C decoder on 169.650 MHz,
+    /// speaker muted, and the JL1 decoder is off until MENU 0 4 7 turns it
+    /// on. DEFAULT itself keeps every decoder off: it is the base a stored
+    /// record loads over, so an existing radio's saved choice always wins.
+    pub const FRESH: Settings = Settings { pocsag_on: true, p2000_mode: true, jl1_on: false, ..Settings::DEFAULT };
+
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
     /// settings write). FM AGC (0 2 6 2) is 0-10 and the clock (0 6 6) 0-1; the menu multiplies both in a u8,
     /// which overflowed on a bad record (found in the settings table refactor). Most other list

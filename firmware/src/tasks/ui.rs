@@ -363,7 +363,11 @@ pub async fn task() {
     });
     let gauge = read_calibration(store, flash.is_some(), cal_ok, mcu_ok, cal_crc);
     let set = store::settings();
-    store.load_settings(set);
+    if !store.load_settings(set) {
+        // DX Jungle: no saved settings (fresh install): P2000 FLEX is the
+        // default slot C decoder; a saved record's choice always wins.
+        *set = ferrite_app::settings::Settings::FRESH;
+    }
     let level = ferrite_app::lights::BRIGHTNESS[set.brightness() as usize - 1]; // 0 7 4 2 from here on
     backlight::set(level);
     backlight::keypad(level);
