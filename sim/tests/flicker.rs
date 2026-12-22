@@ -228,8 +228,10 @@ const BUDGET: &[(&str, u64)] = &[
     ("A10 Add repeater", 117000),
     ("A11 Range preset", 58000),
     ("A12 Zone editor", 58000),
-    ("A13 Location codes", 37000),
-    ("A13b P2000 capcodes", 37000),
+    // The knob moves the cursor on both code lists (it did nothing before), so the test's knob turns
+    // and arrow presses redraw the selected rows: 51608 px measured.
+    ("A13 Location codes", 52000),
+    ("A13b P2000 capcodes", 52000),
     ("A14 DTMF dialer", 10000),
     ("A15 DTMF memories", 37000),
     // TONE-21: the talk permit editor (a proposed screen; the run's knob turns change a step).
