@@ -21,7 +21,7 @@ The Actions artifact is temporary. Before it expires, replace `release/webflash-
 
 The JL1 Edition is the hardware-tested JL1 build kept as the stable test reference: JL1 background decoder on slot C, PTT menu (event log, free text, CQ, QRV voice), no busy block on transmit. It is published separately from stable so it never replaces it:
 
-1. The version in `release/monkey-version.json` on the JL1 branch is the JL1 Edition version (1.0.9 for the current JL1 Edition; About shows `MT1.0.9` and "Unofficial"). Bump it in a reviewed commit for the next JL1 Edition build; versions are never overwritten.
+1. The version in `release/monkey-version.json` on the JL1 branch is the JL1 Edition version (1.0.10 for the current JL1 Edition; About shows `MT1.0.10` and "Unofficial"). Bump it in a reviewed commit for the next JL1 Edition build; versions are never overwritten.
 2. Open **Actions → Publish JL1 Edition (stable test) → Run workflow** on branch `codex/jl1-tool-mt1.0.5`, enter the exact version from the JSON file and optional extra changelog lines.
 3. The workflow builds and tests the FFW, creates a draft **prerelease** tagged `monkey-jl1-vMAJOR.MINOR.PATCH` with `MonkeyTalkie950Pro-JL1-v<version>-Ferrite-v<base>.ffw`, `release-metadata.json` (with `"edition": "jl1"`, `"channel": "stable-test"`) and `SHA256SUMS`, verifies the draft assets, then publishes it as a prerelease. A prerelease never becomes `/releases/latest`, so stable is untouched.
 4. Publishing dispatches a Pages refresh on `main`. The Pages workflow packages the newest published JL1 Edition prerelease beside the pinned stable build (`docs/releases/jl1/`, catalogue `editions` list in `docs/releases/latest.json`) after verifying its metadata and FFW against GitHub's SHA-256 digests. Until the first JL1 Edition is published, the page offers the pinned stable build only and the selector stays locked.
@@ -30,7 +30,7 @@ The browser preselects stable, labels the JL1 Edition "JL1 Edition (stable test)
 
 ## Version source
 
-- `release/monkey-version.json` is the Monkey Talkie SemVer source. Change it in a reviewed commit when the next release version is ready (1.0.9 is the JL1 Edition version; the pinned stable build above stays 1.0.5 until its pin is deliberately replaced).
+- `release/monkey-version.json` is the Monkey Talkie SemVer source. Change it in a reviewed commit when the next release version is ready (1.0.10 is the JL1 Edition version; the pinned stable build above stays 1.0.5 until its pin is deliberately replaced).
 - The Ferrite base version comes from `[workspace.package].version` in the root `Cargo.toml`, the version compiled into the firmware and its FFW manifest.
 - `tools/monkey_release.py` validates both and writes the release metadata used by Actions and the web page. The radio About page and `ui radio` debug information show the Monkey Talkie version alongside the unchanged Ferrite version.
 
