@@ -57,7 +57,7 @@ pub enum FreqSet {
     Pager,
     /// 0 4 6 2, the P2000 FLEX frequency (136-520 MHz).
     P2000,
-    /// 0 4 7 2, the JL1 decoder frequency (10 m, VHF or UHF FM simplex).
+    /// 0 4 7 2, the JL1 decoder frequency (anywhere the radio transmits, FM simplex).
     Jl1,
     /// A range preset's start or end (0 1 4, A11; 18-1300 MHz).
     RangeStart(u8),
@@ -88,10 +88,16 @@ impl FreqSet {
                 Ok(())
             }
             FreqSet::Jl1 if !crate::jl1::fm_freq_ok(f) => {
-                Err("Out of range: JL1 takes 10 m, VHF, UHF")
+                Err("Out of range: JL1 takes the TX ranges")
             }
             FreqSet::Jl1 => {
+                let was_below = crate::jl1::below_64(app.set.jl1_freq);
                 app.set.jl1_freq = f;
+                if crate::jl1::below_64(f) && !was_below {
+                    // TX-36: arriving below 64 MHz starts at Low, typed too.
+                    let slot = if app.jl1_decoder_on() { crate::aprs::APRS_SLOT } else { app.jl1.slot };
+                    app.jl1_low_below_64(slot);
+                }
                 app.jl1_retune();
                 Ok(())
             }

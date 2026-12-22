@@ -181,10 +181,10 @@ impl View for Jl1 {
                 lcd.text4(8,253,b"BACK deletes; OK sends",&UI_12,SUB,BG);
             } else if self.page==3 {
                 lcd.text4(8,88,b"Frequency (MHz)",&UI_15B,TEXT,BG);
-                lcd.text4(8,109,b"6 digits: 434750 or 029600",&UI_12,SUB,BG);
+                lcd.text4(8,109,b"6 digits: 434750 or 027185",&UI_12,SUB,BG);
                 let mut b=Buf::<10>::new();let _=ufmt::uwrite!(b,"{}",self.freq);
                 if self.digits!=0 {lcd.text4(8,145,b.as_bytes(),&DIG_28,TEXT,BG);}
-                lcd.text4(8,179,b"10 m, VHF or UHF FM",&UI_12,SUB,BG);
+                lcd.text4(8,179,b"Anywhere the radio TXs",&UI_12,SUB,BG);
             } else {
                 // Minimal live screen: status and a count only. Message texts live in the Event
                 // Log (PTT menu, 1), so a received message costs no big redraw here.

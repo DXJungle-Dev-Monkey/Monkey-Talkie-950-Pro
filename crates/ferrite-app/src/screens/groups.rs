@@ -1396,7 +1396,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         [4, 7, 1] => { let on = !s.jl1_on; app.set_jl1_decoder(on); }
         // 12.5 kHz steps, the JL1 channel raster the tool tunes by.
         [4, 7, 2] => {
-            // 12.5 kHz steps, jumping the gaps between 10 m, VHF and UHF.
+            // 12.5 kHz steps, jumping the gaps between the radio TX windows.
             let f = crate::jl1::step_freq(s.jl1_freq, d);
             app.jl1_freq(f);
         }

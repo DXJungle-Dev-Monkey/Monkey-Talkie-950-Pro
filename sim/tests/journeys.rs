@@ -494,14 +494,19 @@ fn jl1_quick_send_favourite_and_ptt() {
     assert_eq!(m.dst(), b"*");
 }
 
-/// JL1 on 10 m and HF: 0 4 7 5 is the 29.600 FM preset (power Low), and
-/// 0 4 7 6 opens HF mode with JL1 receive on (receive only, named on screen).
+/// JL1 frequency free over the radio TX windows: 0 4 7 5 is the 29.600 FM
+/// preset, typing 027185 in the tool parks JL1 on 11 m CB, and 0 4 7 6
+/// opens HF mode with JL1 receive on (receive only, named on screen).
 #[test]
 fn jl1_10m_preset_and_hf_receive() {
     let mut r = Radio::new();
     r.run("menu 0 4 7; expect text \"10 m preset\"; expect text \"HF receive\"");
     r.run("type 5; press OK; expect text \"29.600\"");
     assert_eq!(r.sim.app().settings().jl1_freq, 2_960_000);
+    r.run("menu 0 4 7 4; wait 500ms; expect screen \"JL1 Tool\"");
+    r.run("press HASH; type 027185; press OK; wait 500ms; expect text \"27.185\"");
+    assert_eq!(r.sim.app().settings().jl1_freq, 2_718_500, "11 m CB is a JL1 frequency now");
+    r.run("home; menu 0 4 7");
     r.run("type 6; press OK; wait 1s; expect screen \"HF mode\"; expect text \"JL1 RX: receive only\"");
     assert!(r.sim.app().jl1.hf);
     assert!(!r.sim.radio().live.tx.keyed, "HF receive never keys");

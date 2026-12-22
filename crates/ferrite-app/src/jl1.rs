@@ -8,22 +8,27 @@ use ferrite_ui::text::Buf;
 pub const DEFAULT_FREQ:u32=43_475_000; // 10 Hz units
 /// The 10 m JL1 preset (0 4 7 5): the FM calling frequency, chip 1 through the band relay.
 pub const PRESET_10M:u32=2_960_000; // 29.600 MHz
-/// The FM bands JL1 transmits and receives on: 10 m (28.000-29.700, chip 1
-/// through the relay), VHF and UHF. Not the whole 18-64 MHz chip range: TX
-/// there is other bands' business (CB, 6 m), and the stock whip is already
-/// poor on 10 m. HF below that is receive-only, in HF mode (see `hf`).
-pub fn fm_freq_ok(f:u32)->bool {
-    (2_800_000..=2_970_000).contains(&f)||(13_600_000..=17_400_000).contains(&f)||(40_000_000..=48_000_000).contains(&f)
-}
+/// Where JL1 may sit: exactly the radio's hardware transmit windows
+/// (TX-41, `txplan::check` with Extend TX): 18-64 MHz (chip 1 through the
+/// band relay: 11 m CB, 10 m, 6 m and everything between), 136-174,
+/// 200-260 and 400-520 MHz, top edge excluded as there. Whether a send
+/// actually keys still follows the region/Extend TX rules in the Radio
+/// task, as voice does; this only stops JL1 parking where the radio can
+/// never transmit. Below 18 MHz is HF receive-only, in HF mode (`hf`).
+pub const TX_RANGES:[(u32,u32);4]=[(1_800_000,6_400_000),(13_600_000,17_400_000),(20_000_000,26_000_000),(40_000_000,52_000_000)];
+pub fn fm_freq_ok(f:u32)->bool {TX_RANGES.iter().any(|&(lo,hi)|f>=lo&&f<hi)}
 pub fn is_10m(f:u32)->bool {(2_800_000..=2_970_000).contains(&f)}
-/// One 12.5 kHz step from `f`, jumping the gaps between the JL1 bands so the
-/// knob can walk 10 m -> VHF -> UHF (and back) without landing in between.
+/// Below 64 MHz: chip 1 through the band relay (TX-36's country).
+pub fn below_64(f:u32)->bool {f<6_400_000}
+/// One 12.5 kHz step from `f`, jumping the gaps between the TX windows so
+/// the knob can walk 11 m -> 10 m -> 6 m -> VHF -> 200 MHz -> UHF (and
+/// back) without landing where the radio cannot transmit.
 pub fn step_freq(f:u32,d:i32)->u32 {
-    const BANDS:[(u32,u32);3]=[(2_800_000,2_970_000),(13_600_000,17_400_000),(40_000_000,48_000_000)];
-    let n=(f as i64+d as i64*1250).clamp(BANDS[0].0 as i64,BANDS[2].1 as i64) as u32;
+    let top=TX_RANGES[3].1-1250;
+    let n=(f as i64+d as i64*1250).clamp(TX_RANGES[0].0 as i64,top as i64) as u32;
     if fm_freq_ok(n) {return n;}
-    if d>0 {BANDS.iter().find(|b|b.0>n).map_or(BANDS[2].1,|b|b.0)}
-    else {BANDS.iter().rev().find(|b|b.1<n).map_or(BANDS[0].0,|b|b.1)}
+    if d>0 {TX_RANGES.iter().find(|b|b.0>n).map_or(top,|b|b.0)}
+    else {TX_RANGES.iter().rev().find(|b|b.1<=n).map_or(TX_RANGES[0].0,|b|b.1-1250)}
 }
 /// What the PTT menu sends: CQ announcement, the free-text draft, or a Quick
 /// Send template (its index into [`TEMPLATES`]).
@@ -90,7 +95,7 @@ impl App {
                 self.show_toast(b"JL1 Tool",b"Busy just now",false);return false;
             }
             self.jl1.open=true;self.jl1.slot=crate::aprs::APRS_SLOT;self.jl1.freq=self.set.jl1_freq;
-            self.jl1_10m_low(crate::aprs::APRS_SLOT);
+            self.jl1_low_below_64(crate::aprs::APRS_SLOT);
             self.jl1.status=0;self.jl1.log_open=false;
             return true;
         }
@@ -101,7 +106,7 @@ impl App {
         }
         // Keep the normal VFO/channel untouched. tuned_freq/cfg supply a temporary FM simplex overlay.
         self.jl1.open=true;self.jl1.slot=s;self.jl1.freq=self.set.jl1_freq;self.jl1.status=0;self.jl1.log_open=false;
-        self.jl1_10m_low(s);
+        self.jl1_low_below_64(s);
         for slot in 0..crate::SLOTS as u8 {
             if self.scan_mask&1<<slot!=0 {self.out.push(RadioCmd::Scan{slot,on:false});self.scan_mask &= !(1<<slot);}
         }
@@ -136,11 +141,12 @@ impl App {
     }
     /// The tool may stay open behind its own Event Log view; every other screen closes it.
     pub fn jl1_kept(&self)->bool {self.jl1_screen() || (self.jl1.log_open && matches!(self.screen,Screen::Log(_)))}
-    /// TX-36's rule for JL1: arriving on 10 m starts transmit at Low (the
-    /// stock whip is no 10 m antenna; nothing measures the match). The user
-    /// can raise the slot's power again on home (hold 2).
-    pub(crate) fn jl1_10m_low(&mut self,slot:u8) {
-        if is_10m(self.set.jl1_freq) {self.slots[slot as usize%crate::SLOTS].cfg.power=0;}
+    /// TX-36's rule for JL1: arriving below 64 MHz (11 m, 10 m, 6 m: chip 1
+    /// through the relay) starts transmit at Low, as tuning a VFO there
+    /// does -- the stock whip is no antenna for those bands and nothing
+    /// measures the match. The user can raise the slot's power on home.
+    pub(crate) fn jl1_low_below_64(&mut self,slot:u8) {
+        if below_64(self.set.jl1_freq) {self.slots[slot as usize%crate::SLOTS].cfg.power=0;}
     }
     /// JL1 HF receive is live: switched on and HF mode open (its exclusive
     /// mode pauses the slot C decoder, so the claim is free, as SSTV's is).
@@ -156,14 +162,14 @@ impl App {
     }
     pub fn jl1_freq(&mut self,f:u32)->bool {
         if self.jl1.busy || !fm_freq_ok(f) {
-            self.show_toast(b"JL1 FM",b"10 m, VHF or UHF",false);return false;
+            self.show_toast(b"JL1 FM",b"Outside TX range",false);return false;
         }
-        let was_10m=is_10m(self.set.jl1_freq);
+        let was_below=below_64(self.set.jl1_freq);
         self.jl1.freq=f;self.set.jl1_freq=f;
-        if is_10m(f) && !was_10m {
+        if below_64(f) && !was_below {
             let slot=if self.jl1_decoder_on() {crate::aprs::APRS_SLOT} else {self.jl1.slot};
-            self.jl1_10m_low(slot);
-            self.show_toast(b"JL1 10 m",b"29 MHz FM, power Low",false);
+            self.jl1_low_below_64(slot);
+            self.show_toast(b"JL1 FM",b"Below 64 MHz, power Low",false);
         }
         if self.jl1_decoder_on() {self.send_slot(crate::aprs::APRS_SLOT);}
         else if self.jl1.open {self.send_slot(self.jl1.slot);}
@@ -390,32 +396,43 @@ mod tests {
     }
 
     #[test]
-    fn fm_bands_10m_vhf_uhf_and_knob_steps() {
-        for f in [2_800_000, PRESET_10M, 2_970_000, 13_600_000, 17_400_000, 40_000_000, DEFAULT_FREQ, 48_000_000] {
+    fn fm_bands_follow_radio_tx_windows() {
+        // Everywhere the radio can transmit (TX-41 windows): 11 m CB, 10 m,
+        // 6 m, VHF, 200 MHz band and UHF, edges included at the bottom.
+        for f in [1_800_000, 2_696_500, 2_740_500, PRESET_10M, 5_012_500, 6_399_999,
+                  13_600_000, 17_399_999, 20_000_000, 25_999_999,
+                  40_000_000, DEFAULT_FREQ, 51_999_999] {
             assert!(fm_freq_ok(f), "{f}");
         }
-        for f in [2_799_999, 2_970_001, 5_012_500, 13_599_999, 30_000_000, 48_000_001] {
-            assert!(!fm_freq_ok(f), "{f} is not a JL1 FM band");
+        // Just outside each window, and HF below 18 MHz: refused.
+        for f in [1_799_999, 6_400_000, 13_599_999, 17_400_000, 19_999_999,
+                  26_000_000, 39_999_999, 52_000_000, 710_000, 0] {
+            assert!(!fm_freq_ok(f), "{f} is outside the radio TX windows");
         }
         // The knob jumps the gaps, both ways, and stops at the ends.
-        assert_eq!(step_freq(2_970_000, 1), 13_600_000);
-        assert_eq!(step_freq(13_600_000, -1), 2_970_000);
-        assert_eq!(step_freq(17_400_000, 1), 40_000_000);
-        assert_eq!(step_freq(40_000_000, -1), 17_400_000);
-        assert_eq!(step_freq(2_800_000, -1), 2_800_000);
-        assert_eq!(step_freq(48_000_000, 1), 48_000_000);
+        assert_eq!(step_freq(6_398_750, 1), 13_600_000);
+        assert_eq!(step_freq(13_600_000, -1), 6_398_750);
+        assert_eq!(step_freq(17_398_750, 1), 20_000_000);
+        assert_eq!(step_freq(20_000_000, -1), 17_398_750);
+        assert_eq!(step_freq(25_998_750, 1), 40_000_000);
+        assert_eq!(step_freq(40_000_000, -1), 25_998_750);
+        assert_eq!(step_freq(1_800_000, -1), 1_800_000);
+        assert_eq!(step_freq(51_998_750, 1), 51_998_750);
+        assert_eq!(step_freq(2_740_500, 1), 2_740_500 + 1250, "11 m steps freely");
         assert_eq!(step_freq(PRESET_10M, 1), PRESET_10M + 1250);
     }
 
     #[test]
-    fn preset_10m_starts_at_low_power() {
+    fn preset_10m_and_cb_start_at_low_power() {
         let mut app = app();
         app.slots[0].cfg.power = 2; // High
         assert!(app.jl1_freq(PRESET_10M));
         assert_eq!(app.set.jl1_freq, PRESET_10M);
-        assert_eq!(app.slots[0].cfg.power, 0, "arriving on 10 m drops to Low (TX-36)");
-        assert!(!app.jl1_freq(5_012_500), "6 m is not a JL1 FM band");
-        assert_eq!(app.set.jl1_freq, PRESET_10M, "a refused frequency changes nothing");
+        assert_eq!(app.slots[0].cfg.power, 0, "arriving below 64 MHz drops to Low (TX-36)");
+        assert!(app.jl1_freq(2_718_500), "11 m CB channel 19");
+        assert!(app.jl1_freq(5_012_500), "6 m");
+        assert!(!app.jl1_freq(710_000), "HF below 18 MHz is receive-only");
+        assert_eq!(app.set.jl1_freq, 5_012_500, "a refused frequency changes nothing");
         assert!(app.jl1_freq(DEFAULT_FREQ), "back to 70 cm");
     }
 
