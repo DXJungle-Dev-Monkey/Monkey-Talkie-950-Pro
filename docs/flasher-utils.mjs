@@ -44,6 +44,24 @@ export function validateReleaseMetadata(release, meta, firmwareAsset) {
   return true;
 }
 
+// Chip layout 255 is LAYOUT_MOVING (ferrite-core layout.rs): a raw write or
+// an interrupted SPI-parts install left the data half-moved. When the
+// running firmware and the FFW already agree on the layout, reflashing the
+// same FFW (MCU plus SPI parts with read-back CRC) is the recovery, not a
+// migration. Any real layout disagreement stays blocked for Ferrite Console.
+export const LAYOUT_MOVING = 255;
+
+export function layoutDecision(layouts, ffwLayout) {
+  const chip = layouts?.chip;
+  const firmware = layouts?.firmware;
+  if (!Number.isInteger(chip) || !Number.isInteger(firmware) || !Number.isInteger(ffwLayout)) {
+    return { action: "blocked", chip, firmware, ffwLayout };
+  }
+  if (chip === ffwLayout && firmware === ffwLayout) return { action: "ok", chip, firmware, ffwLayout };
+  if (chip === LAYOUT_MOVING && firmware === ffwLayout) return { action: "recovery", chip, firmware, ffwLayout };
+  return { action: "blocked", chip, firmware, ffwLayout };
+}
+
 export async function sha256Hex(bytes, subtle = globalThis.crypto?.subtle) {
   if (!subtle) throw new Error("This browser does not support SHA-256 verification.");
   const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
