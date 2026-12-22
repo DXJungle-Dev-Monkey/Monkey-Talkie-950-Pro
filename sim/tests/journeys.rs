@@ -539,9 +539,9 @@ fn p2000_capcodes_list() {
     let mut r = Radio::new();
     r.run("menu 0 4 5; expect text \"Capcodes\"; expect text \"All\"");
     r.run("type 5; expect screen \"P2000 capcodes\"; expect text \"None set: every capcode shows\"");
-    r.run("press OK; type 1111111; press OK; expect text \"1 of 16\"");
+    r.run("press OK; type 1111111; press OK; expect text \"1 of 11\"");
     assert_eq!(r.sim.app().settings().p2000_cap_at(0), 1_111_111);
-    r.run("press DOWN; press OK; type 1222222; press OK; expect text \"2 of 16\"");
+    r.run("press DOWN; press OK; type 1222222; press OK; expect text \"2 of 11\"");
     assert_eq!(r.sim.app().settings().p2000_cap_at(1), 1_222_222);
     assert!(r.sim.app().settings().p2000_cap_wanted(1_111_111));
     assert!(!r.sim.app().settings().p2000_cap_wanted(999_999));

@@ -70,7 +70,7 @@ P2000 heeft ook een eigen instellingenroute: Menu 0 → 4 → 6. Daar staan Deco
 
 ## Capcodes: eigen lijst (0 4 5 5)
 
-Naast de enkele capcodefilter (0 4 5 3) kan de gebruiker onder **Menu 0 → 4 → 5 → 5 "Capcodes"** tot **16 eigen capcodes** invoeren, bijvoorbeeld de groepscapcodes van brandweer en ambulance in de eigen regio om die tegelijk te monitoren. Er is bewust geen ingebouwde regio-lijst: capcodes voert de gebruiker zelf in.
+Naast de enkele capcodefilter (0 4 5 3) kan de gebruiker onder **Menu 0 → 4 → 5 → 5 "Capcodes"** tot **11 eigen capcodes** invoeren, bijvoorbeeld de groepscapcodes van brandweer en ambulance in de eigen regio om die tegelijk te monitoren. Er is bewust geen ingebouwde regio-lijst: capcodes voert de gebruiker zelf in.
 
 - Lijst leeg én geen enkele filter: alle capcodes worden getoond (menu toont "All").
 - Lijst gevuld: alleen pagina's van die capcodes (plus eventueel de enkele filter van 0 4 5 3) komen in eventlog, badge en toast; een tone-only pagina van een capcode in de lijst wordt ook getoond.

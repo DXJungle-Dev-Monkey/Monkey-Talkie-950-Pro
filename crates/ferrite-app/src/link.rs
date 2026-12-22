@@ -1537,7 +1537,7 @@ fn keep_protected(new: &mut Settings, old: &Settings) {
     new.setup_done = old.setup_done;
     new.cable_port = old.cable_port;
     new.kiss_port = old.kiss_port; // KISS-7: turning KISS on is the owner's consent, made on the radio
-    new.spare_tokens = [0; 30];
+    new.spare_tokens = old.spare_tokens; // the P2000 capcode list (0 4 5 5) lives there
     new.spare_temp = 0;
     new.spare_lock = 0;
 }

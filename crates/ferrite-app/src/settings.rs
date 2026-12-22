@@ -205,11 +205,6 @@ pub struct Settings {
     pub p2000_mode: bool,
     pub p2000_freq: Freq10,
     pub p2000_cap: u32,
-    /// 0 4 5 5: the user's own P2000 capcodes (up to [`P2000_CAPS`]), beside
-    /// the single filter above: a page shows when its capcode is the filter
-    /// or in this list; both empty shows every capcode. Packed 21 bits each
-    /// (a capcode's width), read and written by the helpers below.
-    pub p2000_caps: [u8; P2000_CAPS_BYTES],
     /// 0 4 7 (JL1 decoder): the background JL1 decoder holds slot C like Pager mode (DEC-20), raw audio
     /// to the decoder, speaker muted; its frequency in 10 Hz units.
     pub jl1_on: bool,
@@ -299,8 +294,9 @@ pub struct Settings {
     /// zeros there, Off and (sanitized) 20 %.
     pub lpm: u8,
     pub lpm_below: u8,
-    /// Unused, kept so the fields after it stay where older records have them: it held Bluetooth approval tokens
-    /// until decision 104 (PIN only). Saved as zeros.
+    /// Held Bluetooth approval tokens until decision 104 (PIN only); now the
+    /// P2000 capcode list (0 4 5 5, see [`P2000_CAPS`]) packs into its first
+    /// bytes, zero in older records. Kept in place so later fields stay put.
     pub spare_tokens: [u8; 30],
     /// 0 7 4 1: the screen goes dark after this ([`BACKLIGHT_TIMES`] index; 0 never).
     pub backlight: u8,
@@ -570,10 +566,13 @@ pub const COORD_FORMATS: [&str; 4] = ["Decimal", "DDM", "DMS", "Grid square"];
 pub const COORD_FORMAT_LIST: ferrite_core::strtab::List = ferrite_core::strtab::List("Decimal\0DDM\0DMS\0Grid square\0");
 /// Up to 8 SAME location codes (WX-10).
 pub const SAME_CODES: usize = 8;
-/// Up to 16 user capcodes in the P2000 list (0 4 5 5), packed 21 bits each.
-pub const P2000_CAPS: usize = 16;
-/// The packed capcode list's bytes: 16 capcodes of 21 bits.
-pub const P2000_CAPS_BYTES: usize = P2000_CAPS * 21 / 8;
+/// Up to 11 user capcodes in the P2000 list (0 4 5 5), packed 21 bits each
+/// into the spare tokens bytes: growing `Settings` for the list pushed the
+/// store-wait-plus-UI stack path over its budget (stackcheck SAFE-8.6), and
+/// the spare bytes are already in every record, zero in older ones.
+pub const P2000_CAPS: usize = 11;
+/// The packed capcode list's bytes: 11 capcodes of 21 bits, in `spare_tokens`.
+pub const P2000_CAPS_BYTES: usize = (P2000_CAPS * 21).div_ceil(8);
 
 impl Settings {
     /// P2000 capcode filter (0 4 5 3 and the list at 0 4 5 5): with neither
@@ -596,7 +595,7 @@ impl Settings {
         let mut v = 0u32;
         for k in 0..21 {
             let b = bit + k;
-            v |= (((self.p2000_caps[b / 8] >> (b % 8)) & 1) as u32) << k;
+            v |= (((self.spare_tokens[b / 8] >> (b % 8)) & 1) as u32) << k;
         }
         v
     }
@@ -607,9 +606,9 @@ impl Settings {
         for k in 0..21 {
             let b = bit + k;
             if capcode >> k & 1 != 0 {
-                self.p2000_caps[b / 8] |= 1 << (b % 8);
+                self.spare_tokens[b / 8] |= 1 << (b % 8);
             } else {
-                self.p2000_caps[b / 8] &= !(1 << (b % 8));
+                self.spare_tokens[b / 8] &= !(1 << (b % 8));
             }
         }
     }
@@ -687,7 +686,6 @@ impl Settings {
         p2000_mode: false,
         p2000_freq: 16_965_000,
         p2000_cap: 0,
-        p2000_caps: [0; P2000_CAPS_BYTES],
         jl1_on: false,
         jl1_freq: 43_475_000,
         jl1_fav: 1, // template 02, QRV VOICE

@@ -1513,7 +1513,7 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [4, 7, 7] => s.jl1_loc = d.jl1_loc,
         [4, 5, 2] => { s.p2000_freq = d.p2000_freq; app.pager_retune(); },
         [4, 5, 3] => s.p2000_cap = d.p2000_cap,
-        [4, 5, 5] => s.p2000_caps = d.p2000_caps,
+        [4, 5, 5] => s.spare_tokens = d.spare_tokens,
         [4, 2, 3] => {
             if s.p2000_mode { s.p2000_freq = d.p2000_freq; } else { s.pocsag_freq = d.pocsag_freq; }
             app.pager_retune();

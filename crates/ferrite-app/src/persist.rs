@@ -194,7 +194,7 @@ macro_rules! settings_fields {
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
             tx_hpf, preemph, rx_hpf, deemph, spk_gain, permit_vol, rx_gate,
             // Keep Ferrite's 0.9.15 fields in their original positions; DX Jungle fields append after them.
-            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq, jl1_fav, jl1_loc, p2000_caps,
+            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq, jl1_fav, jl1_loc,
         } }
     };
 }
@@ -229,7 +229,7 @@ impl Persist for Settings {
         let mut counting = Counting { inner: r, n: 0 };
         // SAFETY: as in `save`.
         unsafe { table_load((self as *mut Settings).cast(), (&Settings::DEFAULT as *const Settings).cast(), &SETTINGS, &mut counting) }
-        if counting.n > 0 && counting.n + P2000_BYTES + JL1_BYTES + CAPS_BYTES <= full.0 {
+        if counting.n > 0 && counting.n + P2000_BYTES + JL1_BYTES <= full.0 {
             self.p2000_mode = false;
         }
     }
@@ -445,7 +445,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// KEY-7.7, DISP-15.8, DISP-15.9, SND-15, VOX-15.4, and 0.9.15's settings bytes after the talk permit. A test that
 /// cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + P2000_BYTES + JL1_BYTES + CAPS_BYTES;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + P2000_BYTES + JL1_BYTES;
 
 /// VOX-15.4: Speaker mic gain, one byte after the audio filters.
 #[cfg(test)]
@@ -460,9 +460,6 @@ pub(crate) const P2000_BYTES: usize = 1 + 4 + 4;
 
 /// DX Jungle: JL1 decoder on/off, frequency, Quick Send favourite and send-location appended after P2000.
 pub(crate) const JL1_BYTES: usize = 1 + 4 + 1 + 1;
-
-/// DX Jungle: the user's P2000 capcode list (0 4 5 5) appended after JL1.
-pub(crate) const CAPS_BYTES: usize = crate::settings::P2000_CAPS_BYTES;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -655,7 +652,7 @@ mod tests {
                     b.load(&mut SliceSource(&rec[..n]));
                     // DX Jungle migration guard: a non-empty record ending before the
                     // appended P2000 fields loads with p2000_mode forced off.
-                    let expect = if n > 0 && n + P2000_BYTES + JL1_BYTES + CAPS_BYTES <= base.len() {
+                    let expect = if n > 0 && n + P2000_BYTES + JL1_BYTES <= base.len() {
                         Settings { p2000_mode: false, ..b.0 }
                     } else {
                         b.0
@@ -688,7 +685,7 @@ mod tests {
         let pocsag = Settings { pocsag_on: true, p2000_mode: false, ..Settings::DEFAULT };
         let rec = saved(&pocsag);
         let mut old = Settings::FRESH;
-        old.load(&mut SliceSource(&rec[..rec.len() - P2000_BYTES - JL1_BYTES - CAPS_BYTES]));
+        old.load(&mut SliceSource(&rec[..rec.len() - P2000_BYTES - JL1_BYTES]));
         assert!(old.pocsag_on && !old.p2000_mode && !old.jl1_on);
     }
 
@@ -703,7 +700,7 @@ mod tests {
         b.load(&mut SliceSource(&rec));
         assert_eq!(b.jl1_fav, 15);
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&rec[..rec.len() - 2 - CAPS_BYTES])); // favourite and send-location absent
+        old.load(&mut SliceSource(&rec[..rec.len() - 2])); // favourite and send-location absent
         assert_eq!(old.jl1_fav, Settings::DEFAULT.jl1_fav);
         assert_eq!(old.jl1_fav, 1);
     }
@@ -721,28 +718,31 @@ mod tests {
         b.load(&mut SliceSource(&rec));
         assert_eq!(b.jl1_loc, 2);
         let mut old = Settings::DEFAULT; // the base a record loads over
-        old.load(&mut SliceSource(&rec[..rec.len() - 1 - CAPS_BYTES]));
+        old.load(&mut SliceSource(&rec[..rec.len() - 1]));
         assert_eq!(old.jl1_loc, 0, "no byte in the record: Off");
         let mut damaged = Settings { jl1_loc: 200, ..Settings::DEFAULT };
         damaged.sanitize();
         assert_eq!(damaged.jl1_loc, 0);
     }
 
-    /// 0 4 5 5's capcode list is appended after JL1: it round-trips, a
-    /// record from before it loads an empty list (every capcode shows) and
-    /// keeps its saved P2000 mode.
+    /// 0 4 5 5's capcode list lives in the spare tokens bytes: it
+    /// round-trips, a record from before it loads an empty list (every
+    /// capcode shows) and keeps its saved P2000 mode.
     #[test]
-    fn p2000_caps_appended_old_records_empty() {
+    fn p2000_caps_in_spare_tokens_old_records_empty() {
         let mut a = Settings { p2000_mode: true, pocsag_on: true, ..Settings::DEFAULT };
         a.set_p2000_cap_at(0, 1_111_111);
-        a.set_p2000_cap_at(15, 2_097_151);
+        a.set_p2000_cap_at(10, 2_097_151);
         let rec = saved(&a);
         let mut b = Settings::DEFAULT;
         b.load(&mut SliceSource(&rec));
-        assert_eq!(b.p2000_caps, a.p2000_caps);
+        assert_eq!(b.spare_tokens, a.spare_tokens);
+        // A record written before the list has zeros in the spare bytes:
+        // empty list, and its saved P2000 mode survives the upgrade.
+        let before = saved(&Settings { p2000_mode: true, pocsag_on: true, ..Settings::DEFAULT });
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&rec[..rec.len() - CAPS_BYTES]));
-        assert_eq!(old.p2000_caps, [0; crate::settings::P2000_CAPS_BYTES], "no list in the record: empty");
+        old.load(&mut SliceSource(&before));
+        assert_eq!(old.p2000_caps_set(), 0, "a record from before the list: empty");
         assert!(old.p2000_mode && old.pocsag_on, "saved P2000 mode survives the upgrade");
     }
 

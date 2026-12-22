@@ -26,7 +26,7 @@ pub const MAX_PAYLOAD: usize = 1024;
 /// field added to the settings or the slots fails `save_buffer_fits_the_payload` (tests/store.rs) until this
 /// grows with it.
 /// DX Jungle's appended P2000 mode, frequency and capcode add nine bytes to Ferrite 0.9.15's save payload.
-pub const SAVE_LEN: usize = 708; // +42: P2000 capcode list (0 4 5 5, 16 packed 21-bit) appended
+pub const SAVE_LEN: usize = 666; // +7: JL1 decoder on/freq/favourite/send-location appended
 const _: () = assert!(SAVE_LEN <= MAX_PAYLOAD);
 const COPIES: [u32; 2] = [SETTINGS.start, SETTINGS.start + crate::SECTOR];
 

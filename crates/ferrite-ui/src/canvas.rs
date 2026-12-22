@@ -686,7 +686,10 @@ pub fn fresh(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, draw:
     if lcd.offscreen() || !single_pass() {
         return false;
     }
-    let mut buf = [0u8; BAND_PX * 2];
+    // 128 B short of two bands: the store-wait-plus-UI stack path
+    // (stackcheck SAFE-8.6) needs the room; a recording that no longer
+    // fits falls back to clearing and drawing as before.
+    let mut buf = [0u8; BAND_PX * 2 - 128];
     let mut rec = Rec { buf: &mut buf, n: 0, over: false, pending: lcd.input_pending() };
     ran();
     let t0 = crate::prof::now();
