@@ -993,6 +993,7 @@ impl App {
             let was = self.set.aprs_select();
             self.set_aprs_select(5);
             self.jl1_was = Some(was);
+            self.jl1_10m_low(APRS_SLOT); // TX-36: 10 m starts at Low
         } else {
             let back = self.jl1_was.take().unwrap_or(0);
             self.set_aprs_select(back);

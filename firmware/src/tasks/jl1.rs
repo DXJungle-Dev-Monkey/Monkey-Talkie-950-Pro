@@ -17,7 +17,7 @@ pub struct Tool {
 impl Tool {
     pub const fn new()->Self {Self{tx:Tx::Idle,on:false,freq:0,ack:[None,None]}}
     pub fn due(&self,app:&App)->bool {
-        app.jl1.open || app.jl1_decoder_on() || self.on || !matches!(self.tx,Tx::Idle) || !JL1_RX.is_empty()
+        app.jl1.open || app.jl1_decoder_on() || app.jl1_hf_active() || self.on || !matches!(self.tx,Tx::Idle) || !JL1_RX.is_empty()
             || self.ack.iter().any(|a|a.is_some())
     }
     #[inline(never)]
@@ -28,20 +28,28 @@ impl Tool {
         // The decoder runs on slot C whatever screen is up; the tool alone runs only while kept.
         // While another slot transmits the radio gives it the pad, so decoding pauses there and
         // resumes after: nothing to do here but not log our own transmission's tail.
-        let want=app.jl1_decoder_on() || (app.jl1.open && app.jl1_kept());
-        let freq=if app.jl1_decoder_on() {app.settings().jl1_freq} else {app.jl1.freq};
-        if self.on!=want || want && self.freq!=freq {
+        // HF receive: HF mode is exclusive (the slot C decoder pauses), so
+        // the claim is free and SI4732/chip-1 audio reaches PA2 as SSTV's
+        // does. Receive only: no ACK is queued from HF, ever.
+        let hf=app.jl1_hf_active();
+        let want=hf || app.jl1_decoder_on() || (app.jl1.open && app.jl1_kept());
+        let freq=if hf {app.settings().hf.freq} else if app.jl1_decoder_on() {app.settings().jl1_freq} else {app.jl1.freq};
+        if self.on!=want || want && self.freq!=freq && !hf {
             while JL1_RX.try_receive().is_ok() {}
             if DSP.try_send(DspCmd::Jl1(want)).is_ok(){self.on=want;self.freq=freq;}
+        } else if hf {
+            // Tuning HF must not reset the decoder each step; the log's
+            // frequency follows the dial.
+            self.freq=freq;
         }
-        if !want {self.ack=[None,None];}
+        if !want || hf {self.ack=[None,None];}
         while let Ok(m)=JL1_RX.try_receive() {
             if want && self.on && self.freq==freq && !app.jl1.busy {
-                let slot=if app.jl1_decoder_on() {ferrite_app::aprs::APRS_SLOT} else {app.jl1.slot};
+                let slot=if hf {ferrite_app::screens::transmit::HF_SLOT} else if app.jl1_decoder_on() {ferrite_app::aprs::APRS_SLOT} else {app.jl1.slot};
                 // Every frame is logged (directed to another station too, in
                 // full via part records); a directed CHAT to this station
                 // also queues its ACK, tool open or background decoder alike.
-                let ack=app.jl1_rx(&m);
+                let ack=app.jl1_rx(&m,!hf);
                 ferrite_app::jl1::log_message(&m,freq,slot,&mut |e|store.log(e));
                 if let Some(p)=ack {
                     if !self.ack.iter().any(|a|a.is_some_and(|(_,q)|q==p)) {

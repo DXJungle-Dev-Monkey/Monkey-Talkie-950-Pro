@@ -663,14 +663,18 @@ pub fn tune_recent(app: &mut App, f: Freq10, mode: u8) {
 }
 
 /// The options (HF-14): name and help. LNA and fine tune (BFO) are left out until SSB is built (HF-35).
-const OPTIONS: [(&str, crate::text::Txt); 4] = [
+const OPTIONS: [(&str, crate::text::Txt); 5] = [
     ("Step", txt!("Knob step: AM 1-10 kHz.")),
     ("Bandwidth", txt!("The receiver's filter.")),
     ("AGC", txt!("Auto, or a fixed gain: 1 the most, 10 the least.")),
     ("Recent list", txt!("The last 10 frequencies. # clears.")),
+    ("JL1 decode", txt!("JL1 to Event log. Receive only.")),
 ];
 /// The recent list's row.
 const ROW_RECENT: u8 = 3;
+/// The JL1 decode row: the decoder claims the audio route as SSTV's screen
+/// does (SI4732 audio reaches PA2), messages to the Event Log, no ACK.
+const ROW_JL1: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hf {
@@ -713,6 +717,11 @@ impl Hf {
     }
 
     fn option(self, app: &mut App, d: i32) {
+        if self.row == ROW_JL1 {
+            let on = !app.jl1.hf;
+            app.set_jl1_hf(on);
+            return;
+        }
         let h = &mut app.set.hf;
         let cyc = |v: u8, n: i32| (v as i32 + d).rem_euclid(n) as u8;
         match self.row {
@@ -726,13 +735,14 @@ impl Hf {
 }
 
 /// The options page's values (HF-14), as drawn and read back.
-fn option_values(h: &HfMem) -> [Buf<24>; 4] {
-    let mut vals = [Buf::<24>::new(); 4];
+fn option_values(h: &HfMem, jl1: bool) -> [Buf<24>; 5] {
+    let mut vals = [Buf::<24>::new(); 5];
     vals[0].set(h.step_text().as_bytes());
     vals[1].set(h.bw_text().as_bytes());
     agc_text(h.agc, &mut vals[2]);
     let n = h.recent.iter().filter(|&&r| r != 0).count();
     let _ = uwrite!(vals[3], "{} >", n);
+    vals[4].set(if jl1 { b"On" } else { b"Off" });
     vals
 }
 
@@ -740,7 +750,7 @@ fn option_values(h: &HfMem) -> [Buf<24>; 4] {
 /// What HF mode shows (HF-15), for the UI readback (LINK-19): the same values its `render` draws.
 pub(crate) struct Shown {
     pub loading: Option<u8>,
-    pub menu: Option<(u8, [Buf<24>; 4])>,
+    pub menu: Option<(u8, [Buf<24>; 5])>,
     pub band: &'static str,
     pub rx: &'static str,
     pub mode: &'static str,
@@ -804,7 +814,7 @@ impl Hf {
         }
         Shown {
             loading: self.patch_loading(app, live).then_some(pct),
-            menu: self.menu.then(|| (self.row, option_values(&h))),
+            menu: self.menu.then(|| (self.row, option_values(&h, app.jl1.hf))),
             band: h.band().map_or("", |b| band_name(b)),
             rx: if h.chip1() { "CHIP 1" } else if h.ssb_high() { "SI4732 EXP" } else { "SI4732" },
             mode: mode_name(h.mode),
@@ -860,10 +870,10 @@ impl View for Hf {
         }
         if self.menu {
             match (e.key, e.press) {
-                (Key::Up, Short | Repeat) => Hf { row: (self.row + 3) % 4, ..self }.put(app),
-                (Key::Down, Short | Repeat) => Hf { row: (self.row + 1) % 4, ..self }.put(app),
+                (Key::Up, Short | Repeat) => Hf { row: (self.row + 4) % 5, ..self }.put(app),
+                (Key::Down, Short | Repeat) => Hf { row: (self.row + 1) % 5, ..self }.put(app),
                 (Key::Left | Key::Right, Short | Repeat) => self.option(app, if e.key == Key::Right { 1 } else { -1 }),
-                (Key::Digit(d @ 1..=4), Short) => Hf { row: d - 1, ..self }.put(app),
+                (Key::Digit(d @ 1..=5), Short) => Hf { row: d - 1, ..self }.put(app),
                 (Key::Digit(0), Short) => app.open(Dest::Advanced),
                 (Key::Menu, Short) if self.row == ROW_RECENT => app.open(Dest::HfRecent),
                 (Key::Menu, Short) => self.option(app, 1),
@@ -1021,7 +1031,7 @@ impl View for Hf {
         app.new_page(lcd, Mix::new().h(&self.menu).get());
         let h = app.set.hf;
         if self.menu {
-            let vals = option_values(&h);
+            let vals = option_values(&h, app.jl1.hf);
             for (i, ((name, _), v)) in OPTIONS.iter().zip(&vals).enumerate() {
                 let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: i as u8 == self.row, grey: false };
                 app.menu_row(lcd, i, 23 + 25 * i as i32, 25, &r); // the menus' text (decision 372)
@@ -1129,10 +1139,13 @@ impl View for Hf {
             rec.push(b" ");
             rec.push(mode_name(m).as_bytes());
         }
-        if app.dirty(R_NOTE, Mix::new().b(ent.as_bytes()).b(rec.as_bytes()).get()) {
+        if app.dirty(R_NOTE, Mix::new().b(ent.as_bytes()).b(rec.as_bytes()).h(&app.jl1.hf).get()) {
+            let jl1 = app.jl1.hf;
             ferrite_ui::canvas::banded(lcd, 0, 184, 240, 16, BG, |lcd| {
                 if !ent.is_empty() {
                     lcd.text4(12, 196, ent.as_bytes(), &UI_12B, AMBER, BG);
+                } else if jl1 {
+                    lcd.text4(12, 196, b"JL1 RX: receive only", &UI_12B, AMBER, BG);
                 } else if !rec.is_empty() {
                     let x = lcd.text4(12, 196, b"Recent ", &UI_12, DIM, BG);
                     lcd.text4(12 + x, 196, rec.as_bytes(), &UI_12, TEXT, BG);

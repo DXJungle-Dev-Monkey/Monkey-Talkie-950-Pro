@@ -6,6 +6,25 @@ use ferrite_core::{jl1::{self, Message, TxPacket}, msg::RadioCmd};
 use ferrite_ui::text::Buf;
 
 pub const DEFAULT_FREQ:u32=43_475_000; // 10 Hz units
+/// The 10 m JL1 preset (0 4 7 5): the FM calling frequency, chip 1 through the band relay.
+pub const PRESET_10M:u32=2_960_000; // 29.600 MHz
+/// The FM bands JL1 transmits and receives on: 10 m (28.000-29.700, chip 1
+/// through the relay), VHF and UHF. Not the whole 18-64 MHz chip range: TX
+/// there is other bands' business (CB, 6 m), and the stock whip is already
+/// poor on 10 m. HF below that is receive-only, in HF mode (see `hf`).
+pub fn fm_freq_ok(f:u32)->bool {
+    (2_800_000..=2_970_000).contains(&f)||(13_600_000..=17_400_000).contains(&f)||(40_000_000..=48_000_000).contains(&f)
+}
+pub fn is_10m(f:u32)->bool {(2_800_000..=2_970_000).contains(&f)}
+/// One 12.5 kHz step from `f`, jumping the gaps between the JL1 bands so the
+/// knob can walk 10 m -> VHF -> UHF (and back) without landing in between.
+pub fn step_freq(f:u32,d:i32)->u32 {
+    const BANDS:[(u32,u32);3]=[(2_800_000,2_970_000),(13_600_000,17_400_000),(40_000_000,48_000_000)];
+    let n=(f as i64+d as i64*1250).clamp(BANDS[0].0 as i64,BANDS[2].1 as i64) as u32;
+    if fm_freq_ok(n) {return n;}
+    if d>0 {BANDS.iter().find(|b|b.0>n).map_or(BANDS[2].1,|b|b.0)}
+    else {BANDS.iter().rev().find(|b|b.1<n).map_or(BANDS[0].0,|b|b.1)}
+}
 /// What the PTT menu sends: CQ announcement, the free-text draft, or a Quick
 /// Send template (its index into [`TEMPLATES`]).
 #[derive(Clone,Copy,PartialEq,Eq)]
@@ -37,6 +56,12 @@ pub struct State {
     pub carrier:bool,
     /// The Event Log was opened from the tool: the tool stays open (and decoding) behind it.
     pub log_open:bool,
+    /// JL1 HF receive (HF mode's options, or 0 4 7 6): while HF mode is open
+    /// the decoder claims the audio route as SSTV's screen does, and heard
+    /// messages land in the Event Log. Receive only -- no SSB transmit path,
+    /// so no ACK either; answer on 10 m FM or 70 cm. Session only, off at
+    /// power-on; leaving HF mode pauses it, coming back resumes it.
+    pub hf:bool,
     /// The Jl1Slot mask last sent to the Radio task, so repeats cost no queue room.
     pub sent:u8,
     pub version:u32,
@@ -53,7 +78,7 @@ pub struct State {
     ack_bitmap:u32,
 }
 impl Default for State {
-    fn default()->Self {Self{open:false,slot:0,freq:DEFAULT_FREQ,draft:[0;jl1::MAX_TEXT],len:0,pending:None,busy:false,stop:false,unseen:0,heard:0,last:[0;10],last_len:0,carrier:false,log_open:false,sent:0,version:0,status:0,id:1,last_tx:0,ack_hash:0,ack_msg:0,ack_bitmap:0}}
+    fn default()->Self {Self{open:false,slot:0,freq:DEFAULT_FREQ,draft:[0;jl1::MAX_TEXT],len:0,pending:None,busy:false,stop:false,unseen:0,heard:0,last:[0;10],last_len:0,carrier:false,log_open:false,hf:false,sent:0,version:0,status:0,id:1,last_tx:0,ack_hash:0,ack_msg:0,ack_bitmap:0}}
 }
 impl App {
     pub fn jl1_enter(&mut self)->bool {
@@ -65,6 +90,7 @@ impl App {
                 self.show_toast(b"JL1 Tool",b"Busy just now",false);return false;
             }
             self.jl1.open=true;self.jl1.slot=crate::aprs::APRS_SLOT;self.jl1.freq=self.set.jl1_freq;
+            self.jl1_10m_low(crate::aprs::APRS_SLOT);
             self.jl1.status=0;self.jl1.log_open=false;
             return true;
         }
@@ -75,6 +101,7 @@ impl App {
         }
         // Keep the normal VFO/channel untouched. tuned_freq/cfg supply a temporary FM simplex overlay.
         self.jl1.open=true;self.jl1.slot=s;self.jl1.freq=self.set.jl1_freq;self.jl1.status=0;self.jl1.log_open=false;
+        self.jl1_10m_low(s);
         for slot in 0..crate::SLOTS as u8 {
             if self.scan_mask&1<<slot!=0 {self.out.push(RadioCmd::Scan{slot,on:false});self.scan_mask &= !(1<<slot);}
         }
@@ -109,11 +136,35 @@ impl App {
     }
     /// The tool may stay open behind its own Event Log view; every other screen closes it.
     pub fn jl1_kept(&self)->bool {self.jl1_screen() || (self.jl1.log_open && matches!(self.screen,Screen::Log(_)))}
+    /// TX-36's rule for JL1: arriving on 10 m starts transmit at Low (the
+    /// stock whip is no 10 m antenna; nothing measures the match). The user
+    /// can raise the slot's power again on home (hold 2).
+    pub(crate) fn jl1_10m_low(&mut self,slot:u8) {
+        if is_10m(self.set.jl1_freq) {self.slots[slot as usize%crate::SLOTS].cfg.power=0;}
+    }
+    /// JL1 HF receive is live: switched on and HF mode open (its exclusive
+    /// mode pauses the slot C decoder, so the claim is free, as SSTV's is).
+    pub fn jl1_hf_active(&self)->bool {
+        self.jl1.hf && self.radio.mode==crate::screens::activity::Mode::Hf
+    }
+    pub fn set_jl1_hf(&mut self,on:bool) {
+        if self.jl1.hf==on {return;}
+        self.jl1.hf=on;
+        self.jl1.version=self.jl1.version.wrapping_add(1);
+        if on {self.show_toast(b"JL1 HF receive",b"RX only, no ACK",false);}
+        else {self.show_toast(b"JL1 HF receive",b"Off",false);}
+    }
     pub fn jl1_freq(&mut self,f:u32)->bool {
-        if self.jl1.busy || !((13_600_000..=17_400_000).contains(&f)||(40_000_000..=48_000_000).contains(&f)) {
-            self.show_toast(b"JL1 FM",b"Use VHF or UHF",false);return false;
+        if self.jl1.busy || !fm_freq_ok(f) {
+            self.show_toast(b"JL1 FM",b"10 m, VHF or UHF",false);return false;
         }
+        let was_10m=is_10m(self.set.jl1_freq);
         self.jl1.freq=f;self.set.jl1_freq=f;
+        if is_10m(f) && !was_10m {
+            let slot=if self.jl1_decoder_on() {crate::aprs::APRS_SLOT} else {self.jl1.slot};
+            self.jl1_10m_low(slot);
+            self.show_toast(b"JL1 10 m",b"29 MHz FM, power Low",false);
+        }
         if self.jl1_decoder_on() {self.send_slot(crate::aprs::APRS_SLOT);}
         else if self.jl1.open {self.send_slot(self.jl1.slot);}
         self.jl1.version=self.jl1.version.wrapping_add(1);true
@@ -179,7 +230,7 @@ impl App {
     /// the sender is telling us the first ACK did not arrive). The caller
     /// queues the returned frame on the bounded data-TX path; it is dropped,
     /// not retried, if the channel stays busy.
-    pub fn jl1_rx(&mut self,m:&Message)->Option<TxPacket> {
+    pub fn jl1_rx(&mut self,m:&Message,ack_allowed:bool)->Option<TxPacket> {
         self.jl1_heard(m.name(),m.text());
         let call=self.set.callsign.as_bytes();
         if m.kind==jl1::KIND_ACK && m.to_call(call) {
@@ -192,7 +243,9 @@ impl App {
             }
             return None;
         }
-        if m.kind!=jl1::KIND_CHAT || !m.to_call(call) {return None;}
+        // HF receive never ACKs: there is no SSB transmit path to ACK on,
+        // and keying the FM slot would answer on the wrong band.
+        if !ack_allowed || m.kind!=jl1::KIND_CHAT || !m.to_call(call) {return None;}
         // FNV-1a of the sender identity, never 0 (0 = nothing ACKed yet).
         let hash=m.name().iter().fold(0x811c_9dc5u32,|h,&b|(h^b as u32).wrapping_mul(0x0100_0193))|1;
         let bit=1u32<<(m.frag_idx.min(23));
@@ -297,20 +350,20 @@ mod tests {
         let mut app = app();
         // Directed to this station (also callsign@user): ACK, cumulative bitmap.
         let m = frame(b"PD1RGW", b"PD1TWO@19PD12", 4, 1, 42, (0, 2), b"one");
-        let a = app.jl1_rx(&m).expect("ACK for directed CHAT to us");
+        let a = app.jl1_rx(&m,true).expect("ACK for directed CHAT to us");
         assert_eq!(message(&a).unwrap().ack_bitmap, 0b01);
         // The same fragment again: no second ACK (dedupe)...
-        assert!(app.jl1_rx(&m).is_none());
+        assert!(app.jl1_rx(&m,true).is_none());
         // ...unless flagged a retransmission: the first ACK did not arrive.
         let retry = frame(b"PD1RGW", b"PD1TWO@19PD12", 4, 1 | 4, 42, (0, 2), b"one");
-        assert!(app.jl1_rx(&retry).is_some());
+        assert!(app.jl1_rx(&retry,true).is_some());
         // The next fragment ACKs both.
         let m2 = frame(b"PD1RGW", b"PD1TWO", 4, 1, 42, (1, 2), b"two");
-        assert_eq!(message(&app.jl1_rx(&m2).unwrap()).unwrap().ack_bitmap, 0b11);
+        assert_eq!(message(&app.jl1_rx(&m2,true).unwrap()).unwrap().ack_bitmap, 0b11);
         // Broadcast and another station's traffic: heard and logged, never ACKed.
         let heard = app.jl1.heard;
-        assert!(app.jl1_rx(&frame(b"PD1RGW", b"*", 4, 2, 43, (0, 1), b"all")).is_none());
-        assert!(app.jl1_rx(&frame(b"PD1RGW", b"PD9ZZZ", 4, 1, 44, (0, 1), b"them")).is_none());
+        assert!(app.jl1_rx(&frame(b"PD1RGW", b"*", 4, 2, 43, (0, 1), b"all"),true).is_none());
+        assert!(app.jl1_rx(&frame(b"PD1RGW", b"PD9ZZZ", 4, 1, 44, (0, 1), b"them"),true).is_none());
         assert_eq!(app.jl1.heard, heard + 2, "both still shown");
     }
 
@@ -326,14 +379,56 @@ mod tests {
         let mut payload = [0u8; 8];
         payload[..2].copy_from_slice(&999u16.to_be_bytes());
         payload[5] = 1; payload[6] = 0x80; payload[7] = 255;
-        assert!(app.jl1_rx(&frame(b"PD1RGW", b"PD1TWO", 6, 0, 0, (0, 1), &payload)).is_none());
+        assert!(app.jl1_rx(&frame(b"PD1RGW", b"PD1TWO", 6, 0, 0, (0, 1), &payload),true).is_none());
         assert_eq!(app.jl1.status, 2);
         // The ACK for ours: status and toast.
         payload[..2].copy_from_slice(&sent.msg_id.to_be_bytes());
         let m = frame(b"PD1RGW", b"PD1TWO", 6, 0, 0, (0, 1), &payload);
         assert_eq!(m.text(), format!("ACK PD1RGW > PD1TWO msg {}", sent.msg_id).as_bytes());
-        assert!(app.jl1_rx(&m).is_none());
+        assert!(app.jl1_rx(&m,true).is_none());
         assert_eq!(app.jl1.status, 4);
+    }
+
+    #[test]
+    fn fm_bands_10m_vhf_uhf_and_knob_steps() {
+        for f in [2_800_000, PRESET_10M, 2_970_000, 13_600_000, 17_400_000, 40_000_000, DEFAULT_FREQ, 48_000_000] {
+            assert!(fm_freq_ok(f), "{f}");
+        }
+        for f in [2_799_999, 2_970_001, 5_012_500, 13_599_999, 30_000_000, 48_000_001] {
+            assert!(!fm_freq_ok(f), "{f} is not a JL1 FM band");
+        }
+        // The knob jumps the gaps, both ways, and stops at the ends.
+        assert_eq!(step_freq(2_970_000, 1), 13_600_000);
+        assert_eq!(step_freq(13_600_000, -1), 2_970_000);
+        assert_eq!(step_freq(17_400_000, 1), 40_000_000);
+        assert_eq!(step_freq(40_000_000, -1), 17_400_000);
+        assert_eq!(step_freq(2_800_000, -1), 2_800_000);
+        assert_eq!(step_freq(48_000_000, 1), 48_000_000);
+        assert_eq!(step_freq(PRESET_10M, 1), PRESET_10M + 1250);
+    }
+
+    #[test]
+    fn preset_10m_starts_at_low_power() {
+        let mut app = app();
+        app.slots[0].cfg.power = 2; // High
+        assert!(app.jl1_freq(PRESET_10M));
+        assert_eq!(app.set.jl1_freq, PRESET_10M);
+        assert_eq!(app.slots[0].cfg.power, 0, "arriving on 10 m drops to Low (TX-36)");
+        assert!(!app.jl1_freq(5_012_500), "6 m is not a JL1 FM band");
+        assert_eq!(app.set.jl1_freq, PRESET_10M, "a refused frequency changes nothing");
+        assert!(app.jl1_freq(DEFAULT_FREQ), "back to 70 cm");
+    }
+
+    #[test]
+    fn hf_receive_never_acks() {
+        let mut app = app();
+        app.set_jl1_hf(true);
+        assert!(app.jl1.hf && !app.jl1_hf_active(), "on, but HF mode is not open yet");
+        let m = frame(b"PD1RGW", b"PD1TWO", 4, 1, 42, (0, 1), b"via HF");
+        assert!(app.jl1_rx(&m, false).is_none(), "directed to us on HF: heard, never ACKed");
+        assert_eq!(app.jl1.heard, 1);
+        app.set_jl1_hf(false);
+        assert!(!app.jl1.hf);
     }
 
     #[test]

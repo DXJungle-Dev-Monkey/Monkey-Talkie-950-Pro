@@ -41,8 +41,7 @@ impl View for Jl1 {
         if self.page==1 {Self{pick:(self.pick as i32+d).rem_euclid(4) as u8,..self}.set(app);}
         if self.page==4 {Self{quick:(self.quick as i32+d).rem_euclid(16) as u8,qdigit:0,..self}.set(app);}
         if self.page==0 {
-            let f=(app.jl1.freq as i64+1250*d as i64).clamp(0,u32::MAX as i64) as u32;
-            app.jl1_freq(f);
+            app.jl1_freq(crate::jl1::step_freq(app.jl1.freq,d.signum() as i32));
         }
     }
     fn key(mut self,app:&mut App,e:KeyEvent,st:&impl ChannelStore) {
@@ -182,10 +181,10 @@ impl View for Jl1 {
                 lcd.text4(8,253,b"BACK deletes; OK sends",&UI_12,SUB,BG);
             } else if self.page==3 {
                 lcd.text4(8,88,b"Frequency (MHz)",&UI_15B,TEXT,BG);
-                lcd.text4(8,109,b"Enter 6 digits, e.g. 434750",&UI_12,SUB,BG);
+                lcd.text4(8,109,b"6 digits: 434750 or 029600",&UI_12,SUB,BG);
                 let mut b=Buf::<10>::new();let _=ufmt::uwrite!(b,"{}",self.freq);
                 if self.digits!=0 {lcd.text4(8,145,b.as_bytes(),&DIG_28,TEXT,BG);}
-                lcd.text4(8,179,b"VHF or UHF FM simplex",&UI_12,SUB,BG);
+                lcd.text4(8,179,b"10 m, VHF or UHF FM",&UI_12,SUB,BG);
             } else {
                 // Minimal live screen: status and a count only. Message texts live in the Event
                 // Log (PTT menu, 1), so a received message costs no big redraw here.

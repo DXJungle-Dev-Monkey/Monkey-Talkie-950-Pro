@@ -57,7 +57,7 @@ pub enum FreqSet {
     Pager,
     /// 0 4 6 2, the P2000 FLEX frequency (136-520 MHz).
     P2000,
-    /// 0 4 7 2, the JL1 decoder frequency (VHF or UHF FM simplex).
+    /// 0 4 7 2, the JL1 decoder frequency (10 m, VHF or UHF FM simplex).
     Jl1,
     /// A range preset's start or end (0 1 4, A11; 18-1300 MHz).
     RangeStart(u8),
@@ -87,8 +87,8 @@ impl FreqSet {
                 app.pager_retune();
                 Ok(())
             }
-            FreqSet::Jl1 if !((mhz(136)..=mhz(174)).contains(&f) || (mhz(400)..=mhz(480)).contains(&f)) => {
-                Err("Out of range: JL1 takes VHF or UHF")
+            FreqSet::Jl1 if !crate::jl1::fm_freq_ok(f) => {
+                Err("Out of range: JL1 takes 10 m, VHF, UHF")
             }
             FreqSet::Jl1 => {
                 app.set.jl1_freq = f;
@@ -146,7 +146,7 @@ impl FreqSet {
             FreqSet::Aprs => "64-300, 430-440 MHz",
             FreqSet::Pager => "136-520 MHz",
             FreqSet::P2000 => "136-520 MHz",
-            FreqSet::Jl1 => "136-174, 400-480 MHz",
+            FreqSet::Jl1 => "28-29.7, 136-174, 400-480",
             FreqSet::RangeStart(_) | FreqSet::RangeEnd(_) => "18-1300 MHz",
         }
     }

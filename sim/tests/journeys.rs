@@ -494,6 +494,19 @@ fn jl1_quick_send_favourite_and_ptt() {
     assert_eq!(m.dst(), b"*");
 }
 
+/// JL1 on 10 m and HF: 0 4 7 5 is the 29.600 FM preset (power Low), and
+/// 0 4 7 6 opens HF mode with JL1 receive on (receive only, named on screen).
+#[test]
+fn jl1_10m_preset_and_hf_receive() {
+    let mut r = Radio::new();
+    r.run("menu 0 4 7; expect text \"10 m preset\"; expect text \"HF receive\"");
+    r.run("type 5; press OK; expect text \"29.600\"");
+    assert_eq!(r.sim.app().settings().jl1_freq, 2_960_000);
+    r.run("type 6; press OK; wait 1s; expect screen \"HF mode\"; expect text \"JL1 RX: receive only\"");
+    assert!(r.sim.app().jl1.hf);
+    assert!(!r.sim.radio().live.tx.keyed, "HF receive never keys");
+}
+
 /// The crossband repeater refuses to start with both sides on one chip, and says why (XB-2).
 #[test]
 fn crossband_refuses_one_chip() {

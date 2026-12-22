@@ -205,7 +205,14 @@ fn options_page() {
     assert_eq!(t.app.set.hf.agc, (h0.agc + 1) % (crate::settings::AGC_MAX + 1));
     t.tap(Key::Up);
     t.tap(Key::Up);
-    t.tap(Key::Up); // wraps to the recent list
+    t.tap(Key::Up); // wraps past the top to JL1 decode (row 5)
+    assert!(matches!(t.screen(), Screen::Hf(Hf { row: 4, .. })));
+    t.shows("JL1 decode");
+    t.tap(Key::Right); // JL1 HF receive on, receive only
+    assert!(t.app.jl1.hf);
+    t.tap(Key::Right);
+    assert!(!t.app.jl1.hf);
+    t.tap(Key::Up); // the recent list
     assert!(matches!(t.screen(), Screen::Hf(Hf { row: 3, .. })));
     t.tap(Key::Right); // nothing to turn
     t.app.set.hf.recent[0] = 707_400 | 3 << 28;

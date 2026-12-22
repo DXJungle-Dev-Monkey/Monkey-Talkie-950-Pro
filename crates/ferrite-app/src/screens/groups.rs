@@ -276,6 +276,8 @@ pub(crate) const SUBS: [((u8, u8), Items); 26] = [
         "Frequency|434.750|", txtc!("The JL1 channel, FM wide; OK types it."),
         "Messages||", txtc!("JL1 messages heard, newest first."),
         "JL1 Tool||", txtc!("Send CQ, free text or a quick template."),
+        "10 m preset|29.600|", txtc!("JL1 on 10 m FM; power starts Low."),
+        "HF receive|Off|", txtc!("JL1 in HF mode, receive only."),
     )),
     ((5, 5), items!(
         "SSID|7 Handheld|", txtc!("0-15 after your callsign."),
@@ -1232,6 +1234,14 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             if app.jl1.unseen > 0 { let _ = uwrite!(b, "{} new", app.jl1.unseen); }
             false
         }
+        [4, 7, 5] => {
+            b.set(b"29.600");
+            crate::jl1::is_10m(s.jl1_freq)
+        }
+        [4, 7, 6] => {
+            b.set(if app.jl1.hf { b"On" } else { b"Off" });
+            app.jl1.hf
+        }
         [9, 2] => {
             b.set(if dev.bt { b"BT connected".as_slice() } else if s.bt { b"BT on" } else { b"BT off" });
             s.bt
@@ -1386,10 +1396,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         [4, 7, 1] => { let on = !s.jl1_on; app.set_jl1_decoder(on); }
         // 12.5 kHz steps, the JL1 channel raster the tool tunes by.
         [4, 7, 2] => {
-            s.jl1_freq = (s.jl1_freq as i64 + d as i64 * 1250).clamp(13_600_000, 48_000_000) as ferrite_core::freq::Freq10;
-            app.jl1_retune();
+            // 12.5 kHz steps, jumping the gaps between 10 m, VHF and UHF.
+            let f = crate::jl1::step_freq(s.jl1_freq, d);
+            app.jl1_freq(f);
         }
-        [4, 7, 3] | [4, 7, 4] => return false,
+        [4, 7, 3] | [4, 7, 4] | [4, 7, 5] | [4, 7, 6] => return false,
         [4, 2, 3] => {
             let freq = if s.p2000_mode { &mut s.p2000_freq } else { &mut s.pocsag_freq };
             *freq = (*freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
@@ -1834,6 +1845,8 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
             app.screen = crate::Screen::Log(super::log::Log::jl1());
         }
         [4, 7, 4] => app.open(nav::Dest::Jl1),
+        [4, 7, 5] => { app.jl1_freq(crate::jl1::PRESET_10M); }
+        [4, 7, 6] => { app.set_jl1_hf(true); app.open(nav::Dest::HfMode); }
         [6, 6] if ok => {
             app.text = Buf::new();
             app.open(Dest::Text(super::text::TextFor::Clock));
