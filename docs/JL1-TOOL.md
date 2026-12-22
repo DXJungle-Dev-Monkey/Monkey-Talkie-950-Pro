@@ -30,17 +30,20 @@ MENU 0 4 7 7 "Send location" chooses what location goes out with this station's 
 
 ### Why callsign and grid travel inside the message
 
-The callsign and grid are deliberately part of the message text itself, not side information. Later reporting in the style of PSK Reporter needs the callsign and grid of every station heard, and working out the distance between heard beacons or stations needs the grid from both ends. If that data only lived in a header or a system line, a receiving station could not use it once the message is stored, forwarded or exported.
+The callsign and grid are deliberately part of the message text itself, not side information. PSK Reporter reporting needs the callsign and grid of every station heard, and working out the distance between heard beacons or stations needs the grid from both ends. If that data only lived in a header or a system line, a receiving station could not use it once the message is stored, forwarded or exported.
 
 That separation also holds for the display: a future UI may suppress system information and show messages only, but that is presentation. The callsign and grid stay in the message, available for parsing — for a heard list, for distance calculation, and for reporting — whether or not the screen chooses to show them.
 
+### PSK Reporter: working via Studio
+
+PSK Reporter reporting works. JungleLink Studio reports heard JL1 stations to PSK Reporter as mode JL1, using the callsign and grid from this convention, and the spots appear live on the PSK Reporter map — confirmed 22 December 2026: monitor 19PD12 (JO31BG) on 27.250 MHz (11 m), software DXJUNGLE.NL, heard 19PD01, listed as an active JL1 monitor on 11 m. The handheld itself does not report directly (it has no internet connection); the Studio/gateway station that hears it does the reporting. So a Monkey Talkie sending `CQ <callsign> <grid>` can be spotted on PSK Reporter by any Studio station that hears it.
+
 ### Planned, not implemented
 
-- Parsing the grid out of received CQ and messages into the heard list / Event Log.
-- Showing the distance to a heard station, from both grids.
-- Exporting heard callsign + grid spots for PSK Reporter-style reporting.
+- Parsing the grid out of received CQ and messages into the handheld heard list / Event Log.
+- Showing the distance and bearing to a heard station or beacon, from both grids.
 
-None of that exists yet; today the grid is sent (when the option is on) and shown as plain text, and nothing parses it back.
+On the handheld today the grid is sent (when the option is on) and shown as plain text; nothing on the radio parses it back yet.
 
 ## Validation
 

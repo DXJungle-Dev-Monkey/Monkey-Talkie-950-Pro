@@ -88,6 +88,14 @@ and show messages only, but the callsign and grid stay in the message,
 available for parsing — heard list, distance, reporting — whether or
 not the screen shows them.
 
+PSK Reporter reporting works: JungleLink Studio reports heard JL1
+stations to PSK Reporter as mode JL1, using this convention, and
+the spots appear live on the map — confirmed 22 December 2026 with
+monitor 19PD12 (JO31BG) on 27.250 MHz (11 m) hearing 19PD01. The
+handheld does not report directly (no internet connection); the
+Studio/gateway station that hears it reports. Distance and bearing
+between heard beacons remain planned.
+
 ### Compatibility
 
 - No wire change: same frames, same version nibble, same modem. Old
