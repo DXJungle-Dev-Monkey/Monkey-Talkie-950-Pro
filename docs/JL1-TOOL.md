@@ -20,7 +20,7 @@ JungleLink (JL1), copyright © 2026 DX Jungle. This port follows DX Jungle's ori
 
 ## Send location
 
-MENU 0 4 7 7 "Send location" chooses what location goes out with this station's own CQ and messages: **Off** (the default — a location is never sent without this choice), **Grid**, or **Grid+GPS**. The grid is what we send; GPS coordinates are an optional extra on top of it.
+MENU 0 4 7 7 "Send location" chooses what location goes out with this station's own CQ and messages: **Off** (the default — a location is never sent without this choice), **Grid**, or **Grid+GPS**. The grid is what we send; GPS coordinates are an optional extra on top of it. The text formats and parsing rules are a protocol-level convention for all JL1 implementations, specified in [JL1-PROTOCOL.md](JL1-PROTOCOL.md) so other developers can adopt them unchanged.
 
 - With Grid or Grid+GPS chosen, the default CQ reads `CQ <callsign> <grid>` — for example `CQ PD1TWO JO22NC`, a 6-character Maidenhead square in capitals. Quick Send templates and free text get the square appended: `PD1TWO QRV VOICE JO22NC`.
 - Grid+GPS additionally appends the GPS fix's coordinates after the square, 4 decimals: `CQ PD1TWO JO22NC 52.0907N 5.1214E`. Coordinates are only sent when there is a fix; without one, Grid+GPS sends just the grid.
