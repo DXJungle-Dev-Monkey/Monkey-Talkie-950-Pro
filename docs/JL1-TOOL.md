@@ -14,9 +14,33 @@ JungleLink (JL1), copyright © 2026 DX Jungle. This port follows DX Jungle's ori
 - Quick send lists sixteen templates, numbered 01–16 (01 CQ CQ CQ, 02 QRV VOICE, 03 QRV JL1, 04 QSL, 05 ROGER, 06 PSE REPEAT, 07 STANDBY, 08 CALL ME, 09 QSY VOICE, 10 SIGNAL TEST, 11 REPORT PSE, 12 ALL OK, 13 NEED HELP, 14 QRT, 15 73, 16 BEER TIME). Scroll with the knob or ▲▼, or type the two digits; OK sends the selected one as a CHAT broadcast "<callsign> <template>" (for example "PD1TWO QRV VOICE"). Star marks the selected template as the favourite (shown with a * in the list, kept across power cycles; 02 QRV VOICE until changed), and PTT in the Quick send list sends the favourite at once. Hold BACK leaves the tool; BACK during TX cancels.
 - While the tool is open, and continuously on slot C with the background decoder on, the decoder gets raw audio with no squelch gating (the 53 ms preamble is shorter than any squelch decision); the squelch only feeds carrier detection at a fixed low level. The tool screen says "Raw audio to decoder", or "Decoder on C | raw audio" with the background decoder on. The terminal shows status and a new-message count only; received CQ, HELLO, CHAT and ACK frames appear under JL1 in Event Log (menu 1, or filter via left/right). Opening the log from the tool keeps the tool decoding behind it; BACK returns to the tool.
 - Every received message is logged, directed to another station included: directed CHAT shows as "SRC > DST: text". A whole web fragment (180 bytes) plus its heading is kept (256 display bytes, in the event log's part records past 64, so the detail shows the full text; ◀▶ page a long detail); anything longer is cut with an explicit trailing "...". Multi-fragment messages are shown fragment by fragment, labelled "[Part i/n]", each fragment whole — no reassembly, so a missing fragment loses nothing else.
-- **Send location (MENU 0 4 7 7)**: Off (the default — a location is never sent without this choice), Grid, or Grid+GPS. The grid is what we send: with Grid or Grid+GPS chosen, the default CQ reads "CQ <callsign> <grid>" (for example "CQ PD1TWO JO22NC", 6-character Maidenhead square in capitals) and Quick Send and free text get the square appended ("PD1TWO QRV VOICE JO22NC"). The square comes from the radio's own GPS fix, or from the fixed position (0 6 9) when there is no fix. Grid+GPS additionally appends the fix's coordinates after the square ("CQ PD1TWO JO22NC 52.0907N 5.1214E", 4 decimals) — only when there is a fix; without one it sends just the fixed position's grid. With no position known at all the message goes without a location (a toast says so) and is never refused; if the location does not fit the 64-character fragment the text is sent whole without it, also with a toast — never silently cut. ACKs never carry a location. Received messages need no change: the location is plain text in the Event Log.
+- **Send location (MENU 0 4 7 7)**: Off (the default), Grid, or Grid+GPS — see "Send location" below.
 - ACKs follow the web semantics. A directed CHAT addressed to this station (dst is the callsign, or callsign@user) is ACKed automatically — tool open or background decoder alike — with the web ACK payload (acked msgId, received-fragment bitmap, SNR unknown, no speed suggestion). Broadcast and another station's traffic are never ACKed; a fragment already ACKed is not ACKed again unless flagged a retransmission. At most two ACKs wait for the channel, none keys over a voice transmission, and a stale one is dropped, never retried. A received ACK is logged as "ACK SRC > DST msg N"; one matching the last message this radio sent also sets the tool status to "ACK received". The radio itself still sends broadcast only (CQ, free text, templates), so an ACK normally confirms a directed message from a web station, not one of ours. No session, retry, relay or BBS handling.
 - The transmitter uses Normal QPSK; receiver understands Robust BPSK, Normal QPSK and Fast 16-QAM profiles. Transmit is FM only, on any frequency in the radio TX windows above; HF SSB/AM is receive only, and the decoder's carrier-offset handling covers small SSB tuning errors -- tune for the clearest audio, as with SSTV.
+
+## Send location
+
+MENU 0 4 7 7 "Send location" chooses what location goes out with this station's own CQ and messages: **Off** (the default — a location is never sent without this choice), **Grid**, or **Grid+GPS**. The grid is what we send; GPS coordinates are an optional extra on top of it.
+
+- With Grid or Grid+GPS chosen, the default CQ reads `CQ <callsign> <grid>` — for example `CQ PD1TWO JO22NC`, a 6-character Maidenhead square in capitals. Quick Send templates and free text get the square appended: `PD1TWO QRV VOICE JO22NC`.
+- Grid+GPS additionally appends the GPS fix's coordinates after the square, 4 decimals: `CQ PD1TWO JO22NC 52.0907N 5.1214E`. Coordinates are only sent when there is a fix; without one, Grid+GPS sends just the grid.
+- The square comes from the radio's own GPS fix, or from the fixed position (MENU 0 6 9) when there is no fix. A phone position does not count.
+- With no position known at all, the message goes without a location (a toast says so) and is never refused — no location is ever invented. If the location does not fit the 64-character fragment, the text is sent whole without it, also with a toast; text is never silently cut.
+- ACKs never carry a location. Receiving needs no change: the location is plain text in the Event Log, readable by web stations and other radios alike.
+
+### Why callsign and grid travel inside the message
+
+The callsign and grid are deliberately part of the message text itself, not side information. Later reporting in the style of PSK Reporter needs the callsign and grid of every station heard, and working out the distance between heard beacons or stations needs the grid from both ends. If that data only lived in a header or a system line, a receiving station could not use it once the message is stored, forwarded or exported.
+
+That separation also holds for the display: a future UI may suppress system information and show messages only, but that is presentation. The callsign and grid stay in the message, available for parsing — for a heard list, for distance calculation, and for reporting — whether or not the screen chooses to show them.
+
+### Planned, not implemented
+
+- Parsing the grid out of received CQ and messages into the heard list / Event Log.
+- Showing the distance to a heard station, from both grids.
+- Exporting heard callsign + grid spots for PSK Reporter-style reporting.
+
+None of that exists yet; today the grid is sent (when the option is on) and shown as plain text, and nothing parses it back.
 
 ## Validation
 
