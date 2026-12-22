@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { editionOf, isJl1EditionRelease, isStableMonkeyRelease, MAX_LOCAL_FFW_BYTES, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "../flasher-utils.mjs";
+import { editionOf, isJl1EditionRelease, isStableMonkeyRelease, layoutDecision, MAX_LOCAL_FFW_BYTES, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "../flasher-utils.mjs";
 
 const release = { draft: false, prerelease: false, tag_name: "monkey-v1.2.3" };
 const meta = { format: "dxjungle-monkey-talkie-release-1", monkey_talkie_version: "1.2.3", ferrite_base_version: "0.9.10", firmware: { file: "MonkeyTalkie950Pro-v1.2.3-Ferrite-v0.9.10.ffw", sha256: "a".repeat(64), signed: false } };
@@ -59,4 +59,24 @@ test("local .ffw summary must carry a version and layout", () => {
   assert.throws(() => validateLocalFfwSummary({ version: "dev", layout: 3 }));
   assert.throws(() => validateLocalFfwSummary({ version: "0.9.15" }));
   assert.throws(() => validateLocalFfwSummary({ version: "0.9.15", layout: -1 }));
+});
+
+test("layout decision: matching layouts flash normally", () => {
+  assert.equal(layoutDecision({ chip: 3, firmware: 3 }, 3).action, "ok");
+});
+
+test("layout decision: chip 255 with agreeing firmware/FFW is recovery", () => {
+  assert.equal(layoutDecision({ chip: 255, firmware: 3 }, 3).action, "recovery");
+});
+
+test("layout decision: real mismatches and unknown layouts stay blocked", () => {
+  assert.equal(layoutDecision({ chip: 2, firmware: 2 }, 3).action, "blocked");
+  assert.equal(layoutDecision({ chip: 255, firmware: 2 }, 3).action, "blocked");
+  assert.equal(layoutDecision({ chip: 3, firmware: 2 }, 3).action, "blocked");
+  assert.equal(layoutDecision({ chip: 255, firmware: 3 }, 2).action, "blocked");
+  assert.equal(layoutDecision(null, 3).action, "blocked");
+  assert.equal(layoutDecision(undefined, 3).action, "blocked");
+  assert.equal(layoutDecision({}, 3).action, "blocked");
+  assert.equal(layoutDecision({ chip: "255", firmware: 3 }, 3).action, "blocked");
+  assert.equal(layoutDecision({ chip: 255, firmware: 3 }, undefined).action, "blocked");
 });

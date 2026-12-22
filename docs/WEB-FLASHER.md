@@ -7,6 +7,15 @@ artifact) through the file picker in the Firmware panel; local builds are
 unsigned, are labelled as local test builds, and go through the same
 pinned-core validation as catalogue firmware before Flash is enabled.
 
+Recovery: if an earlier update was interrupted while writing the SPI data
+files, the radio reports chip layout 255 (`LAYOUT_MOVING`) while its firmware
+already matches the FFW layout. That is not a layout migration: the flasher
+asks for explicit recovery confirmation and reinstalls the same FFW (MCU plus
+SPI parts with read-back CRC) to finish the update; settings and calibration
+stay outside the write plan. A real layout disagreement (for example chip and
+firmware on layout 2 against a layout 3 FFW, or an unknown layout) stays
+blocked and is referred to Ferrite Console for migration.
+
 ## Pinned stable build
 
 - Monkey Talkie 1.0.5, based on Ferrite 0.9.15

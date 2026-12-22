@@ -1,5 +1,5 @@
 import init, * as core from "./vendor/ferrite-core/core.js";
-import { EDITIONS, editionOf, sha256Hex, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
+import { EDITIONS, editionOf, layoutDecision, sha256Hex, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
@@ -558,8 +558,17 @@ async function flashSelectedLocked() {
     if (versionCompare(fw.summary.version, current) < 0) {
       if (!confirm(`This is a downgrade from Ferrite ${radio.firmware} to ${fw.summary.version}. Continue only if you intend to downgrade.`)) return;
     }
-    if (!radio.layouts || radio.layouts.chip !== fw.summary.layout || radio.layouts.firmware !== fw.summary.layout) {
+    const layout = layoutDecision(radio.layouts, fw.summary.layout);
+    if (layout.action === "blocked") {
       throw new Error(`The radio data layout (${radio.layouts ? `${radio.layouts.chip}/${radio.layouts.firmware}` : "unknown"}) does not match the FFW layout ${fw.summary.layout}. Use Ferrite Console for a layout migration.`);
+    }
+    if (layout.action === "recovery") {
+      // Chip layout 255: an earlier update was interrupted while writing
+      // the SPI parts. Firmware and FFW already agree, so reinstalling
+      // this FFW (MCU plus SPI parts with read-back CRC) finishes it.
+      // Settings and calibration stay outside the write plan.
+      if (!confirm(`Recovery: an earlier update was interrupted (radio layout 255/${layout.firmware}). Reinstalling this firmware rewrites the firmware and its SPI data files to finish that update. Your settings and calibration are not written. Keep the radio powered and connected. Continue?`)) return;
+      setStatus(ui.flashStatus, "Recovery mode: finishing the interrupted update by reinstalling this firmware and its SPI data files…");
     }
     const info = await radioLink.request(P.msg.INFO);
     if (!info.length) throw new Error("Radio identification was lost. Reconnect before writing.");
@@ -591,14 +600,21 @@ async function flashSelectedLocked() {
     update.free();
     setStatus(ui.flashStatus, "Firmware image written. Waiting for the radio to restart…");
     let active = await reconnectAfterMcu(radio.transport);
-    if (active.found.hello.layouts && active.found.hello.layouts.firmware !== active.found.hello.layouts.chip) {
+    const afterMcu = layoutDecision(active.found.hello.layouts, fw.summary.layout);
+    if (afterMcu.action === "blocked") {
       active.link.close();
       throw new Error("The firmware needs a data-layout migration. Stop here and open Ferrite Console to finish the update safely.");
     }
-    setStatus(ui.flashStatus, "Firmware restarted. Writing and checking the validated SPI data files…");
+    setStatus(ui.flashStatus, afterMcu.action === "recovery"
+      ? "Firmware restarted in recovery state (layout 255). Writing and checking the validated SPI data files to finish the update…"
+      : "Firmware restarted. Writing and checking the validated SPI data files…");
     if (partCount) {
       active = await writeParts(radio.transport, active.link, fw.ffw, blocks, blocks + partCount);
     } else active.link.close();
+    if (partCount && layoutDecision(active.found.hello.layouts, fw.summary.layout).action !== "ok") {
+      active.link.close();
+      throw new Error("The SPI data files were written but the radio still reports an unfinished layout. Leave it powered and reinstall the same firmware file to finish the recovery.");
+    }
     radio.link = active.link;
     radio.firmware = active.found.info.firmware;
     radio.build = active.found.info.build?.name || "";
