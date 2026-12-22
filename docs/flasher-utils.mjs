@@ -49,3 +49,24 @@ export async function sha256Hex(bytes, subtle = globalThis.crypto?.subtle) {
   const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
   return [...digest].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
+
+// Local .ffw files (development/test builds from an Actions artifact) go
+// through the same pinned-core validation as catalogue firmware: ZIP
+// manifest, internal SHA-256 hashes, radio model/layout and protected SPI
+// ranges. These pure checks run before that parse so a wrong or corrupt
+// pick fails with a clear message and Flash stays disabled.
+export const MAX_LOCAL_FFW_BYTES = 16 * 1024 * 1024;
+
+export function validateLocalFfwFile(name, size) {
+  if (!/\.ffw$/i.test(name || "")) throw new Error("Kies een .ffw-bestand (niet .btf, .zip of een ander type).");
+  if (!Number.isSafeInteger(size) || size <= 0) throw new Error("Het gekozen .ffw-bestand is leeg.");
+  if (size > MAX_LOCAL_FFW_BYTES) throw new Error("Het gekozen .ffw-bestand is onwaarschijnlijk groot en wordt geweigerd.");
+  return true;
+}
+
+export function validateLocalFfwSummary(summary) {
+  if (!summary || typeof summary !== "object") throw new Error("FFW-manifest kon niet worden gelezen.");
+  if (!/^\d+\.\d+\.\d+$/.test(summary.version || "")) throw new Error("FFW-manifest heeft geen geldige Ferrite-versie.");
+  if (!Number.isSafeInteger(summary.layout) || summary.layout < 0) throw new Error("FFW-manifest heeft geen geldige firmware-layout.");
+  return true;
+}

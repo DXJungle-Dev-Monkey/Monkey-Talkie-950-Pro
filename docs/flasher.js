@@ -1,5 +1,5 @@
 import init, * as core from "./vendor/ferrite-core/core.js";
-import { EDITIONS, editionOf, sha256Hex, validateReleaseMetadata } from "./flasher-utils.mjs";
+import { EDITIONS, editionOf, sha256Hex, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
@@ -12,7 +12,7 @@ const ui = {
   date: $("release-date"), sha: $("firmware-sha"), notes: $("release-notes"), firmwareMessage: $("firmware-message"), editionNote: $("edition-note"),
   connect: $("connect-radio"), disconnect: $("disconnect-radio"), connection: $("connection-state"), radioInfo: $("radio-info"), battery: $("battery-text"), batteryConfirm: $("battery-confirm"),
   flash: $("flash-button"), flashStatus: $("flash-status"), bar: $("progress-bar"), barFill: $("progress-bar").firstElementChild,
-  progressText: $("progress-text"), refresh: $("refresh-releases"),
+  progressText: $("progress-text"), refresh: $("refresh-releases"), localFfw: $("local-ffw"), localFfwName: $("local-ffw-name"),
 };
 
 let wasm;
@@ -189,6 +189,41 @@ async function fetchFirmware(candidate) {
   if (!response.ok) throw new Error(`Firmware download failed (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   return prepareFfw(bytes, candidate.asset.name, candidate);
+}
+
+async function chooseLocalFfw(file) {
+  if (!file) return;
+  if (selectedFirmware?.source === "local") selectedFirmware.checked.ffw.free();
+  selectedFirmware = null;
+  selectedRelease = null;
+  updateFlashButton();
+  ui.localFfwName.textContent = file.name;
+  try {
+    validateLocalFfwFile(file.name, file.size);
+    if (!wasm) throw new Error("De flasher-core is nog niet geladen; probeer het zo opnieuw.");
+    setStatus(ui.firmwareMessage, "Lokaal .ffw-bestand controleren (manifest, hashes, model/layout, beschermde ranges)…");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const checked = await prepareFfw(bytes, file.name);
+    try {
+      validateLocalFfwSummary(checked.summary);
+    } catch (e) {
+      checked.ffw.free();
+      throw e;
+    }
+    ui.monkey.textContent = "lokaal";
+    ui.ferrite.textContent = `v${checked.summary.version}`;
+    ui.date.textContent = "lokale testbuild";
+    ui.sha.textContent = checked.sha;
+    ui.notes.textContent = `Lokaal bestand: ${file.name}. Unsigned development/testbuild; geen release-notes. Controleer zelf dat dit de build is die je wilt flashen (SHA-256 hierboven).`;
+    ui.editionNote.textContent = "Lokale testbuild geselecteerd — de catalogue-keuze hierboven is nu niet actief.";
+    setStatus(ui.firmwareMessage, "Lokaal .ffw-bestand is geldig en gecontroleerd. Verbind de radio om te flashen.", "ok");
+    selectedFirmware = { source: "local", checked, name: file.name, displayName: `${file.name} (lokale unsigned testbuild)` };
+  } catch (e) {
+    ui.monkey.textContent = ui.ferrite.textContent = ui.date.textContent = ui.sha.textContent = "—";
+    ui.editionNote.textContent = "";
+    setStatus(ui.firmwareMessage, `Lokaal bestand geweigerd: ${e.message}`, "error");
+  }
+  updateFlashButton();
 }
 
 function updateFlashButton() {
@@ -511,6 +546,7 @@ async function flashSelectedLocked() {
   flashBusy = true;
   updateFlashButton();
   ui.releaseSelect.disabled = true;
+  ui.localFfw.disabled = true;
   ui.connect.disabled = ui.disconnect.disabled = true;
   let fw, radioLink = radio.link;
   try {
@@ -578,13 +614,15 @@ async function flashSelectedLocked() {
     if (fw?.ffw && chosen.source === "release") fw.ffw.free();
     flashBusy = false;
     ui.releaseSelect.disabled = releaseRows.length < 2;
+    ui.localFfw.disabled = false;
     ui.connect.disabled = !!radio;
     ui.disconnect.disabled = !radio;
     updateFlashButton();
   }
 }
 
-ui.releaseSelect.addEventListener("change", () => chooseRelease(ui.releaseSelect.value));
+ui.releaseSelect.addEventListener("change", () => { ui.localFfw.value = ""; ui.localFfwName.textContent = "Geen lokaal bestand gekozen."; chooseRelease(ui.releaseSelect.value); });
+ui.localFfw.addEventListener("change", () => chooseLocalFfw(ui.localFfw.files?.[0]));
 ui.refresh.addEventListener("click", loadReleases);
 ui.connect.addEventListener("click", async () => {
   try {

@@ -66,7 +66,7 @@ Release management, versioning and first-time Pages setup are documented in [doc
 
 ## Installation
 
-Development `.ffw` files are built by GitHub Actions for branches and pull requests. Download the artifact from the workflow run; these builds are for testing and are never offered on the web flasher.
+Development `.ffw` files are built by GitHub Actions for branches and pull requests. Download the artifact from the workflow run; these builds are for testing and are never offered in the web flasher catalogue; flash one by picking its `.ffw` with the web flasher's local-file option.
 
 - Make a full radio backup before flashing and review the recovery instructions in the Ferrite manual.
 - Enable **Allow unsigned files** in Ferrite Console.
