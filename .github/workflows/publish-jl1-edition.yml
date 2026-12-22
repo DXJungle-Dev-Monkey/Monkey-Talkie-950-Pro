@@ -98,9 +98,11 @@ jobs:
           Monkey Talkie JL1 Edition v$MONKEY_VERSION (stable test), based on Ferrite v$ferrite. Unofficial Ferrite-based build.
 
           What is in it:
-          - JL1 background decoder on slot C / VFO 3 (MENU 0 4 7): 434.750 FM by default, speaker muted, raw audio to the decoder while the radio stays in normal 3-VFO use.
-          - Received JL1 messages land in the event log with an unseen badge and toast.
-          - PTT menu in the JL1 tool: 1 Event log, 2 Free text, 3 CQ, 4 QRV voice. No busy block when transmitting.
+          - JL1 background decoder on slot C / VFO 3 (MENU 0 4 7): 434.750 FM by default, speaker muted, raw audio to the decoder while the radio stays in normal 3-VFO use. The JL1 frequency can be set anywhere the radio transmits, including 11 m, 10 m and 6 m; HF receive is RX-only, like SSTV.
+          - Received JL1 messages land in the event log with full text, an unseen badge and toast. Directed messages to your callsign get an automatic ACK.
+          - PTT menu in the JL1 tool: 1 Event log, 2 Free text, 3 CQ, 4 Quick Send (16 templates with your callsign added, favourite on PTT). No busy block when transmitting.
+          - Send location option (MENU 0 4 7 7): Off, Grid or Grid+GPS. Grid travels in the message text for PSK Reporter reporting and heard-station distance.
+          - P2000 FLEX is the default decoder on fresh setups, with a user capcode list (MENU 0 4 5 5) to monitor several capcodes at once. Heartbeat LED is orange, changing only for unread messages.
           - APRS/Pager and the JL1 decoder share slot C one at a time; switching names what turned off and restores it afterwards.
 
           This is the stable test build: hardware-tested, kept as the reference JL1 build. It is published as a prerelease so it never replaces the stable Monkey Talkie release; the web flasher offers it as "JL1 Edition (stable test)".
