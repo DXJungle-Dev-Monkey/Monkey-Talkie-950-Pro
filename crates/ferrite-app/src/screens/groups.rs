@@ -278,6 +278,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 26] = [
         "JL1 Tool||", txtc!("Send CQ, free text or a quick template."),
         "10 m preset|29.600|", txtc!("JL1 on 10 m FM; power starts Low."),
         "HF receive|Off|", txtc!("JL1 in HF mode, receive only."),
+        "Send location|Off|", txtc!("Append grid (and GPS) to CQ and messages."),
     )),
     ((5, 5), items!(
         "SSID|7 Handheld|", txtc!("0-15 after your callsign."),
@@ -1242,6 +1243,10 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             b.set(if app.jl1.hf { b"On" } else { b"Off" });
             app.jl1.hf
         }
+        [4, 7, 7] => {
+            b.set(crate::jl1::LOC_NAMES[app.jl1_loc() as usize]);
+            app.jl1_loc() != crate::jl1::LOC_OFF
+        }
         [9, 2] => {
             b.set(if dev.bt { b"BT connected".as_slice() } else if s.bt { b"BT on" } else { b"BT off" });
             s.bt
@@ -1401,6 +1406,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
             app.jl1_freq(f);
         }
         [4, 7, 3] | [4, 7, 4] | [4, 7, 5] | [4, 7, 6] => return false,
+        // Off -> Grid -> Grid+GPS, wrapping; the knob and OK both step it.
+        [4, 7, 7] => s.jl1_loc = ((if s.jl1_loc<=2 {s.jl1_loc} else {0}) as i32 + d).rem_euclid(3) as u8,
         [4, 2, 3] => {
             let freq = if s.p2000_mode { &mut s.p2000_freq } else { &mut s.pocsag_freq };
             *freq = (*freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
@@ -1497,6 +1504,7 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [4, 5, 1] => { if s.p2000_mode { app.set_pager_mode(0); } },
         [4, 7, 1] => app.set_jl1_decoder(false),
         [4, 7, 2] => { s.jl1_freq = d.jl1_freq; app.jl1_retune(); },
+        [4, 7, 7] => s.jl1_loc = d.jl1_loc,
         [4, 5, 2] => { s.p2000_freq = d.p2000_freq; app.pager_retune(); },
         [4, 5, 3] => s.p2000_cap = d.p2000_cap,
         [4, 2, 3] => {

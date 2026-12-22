@@ -213,6 +213,10 @@ pub struct Settings {
     /// templates (0-15; read modulo 16, so an older record's missing byte
     /// keeps the default, template 02 QRV VOICE).
     pub jl1_fav: u8,
+    /// 0 4 7 7 (JL1 send location): 0 off (the default: a location is never
+    /// sent without this explicit choice), 1 grid square, 2 grid plus GPS
+    /// coordinates (the grid is what we send; coordinates only with a fix).
+    pub jl1_loc: u8,
     /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, 2400 or 512).
     pub pocsag_fast: u8,
     /// 0 4 4 (DEC-7): a toast for each decoder hit (pages and the other decoders); off, they only go to the
@@ -639,6 +643,7 @@ impl Settings {
         jl1_on: false,
         jl1_freq: 43_475_000,
         jl1_fav: 1, // template 02, QRV VOICE
+        jl1_loc: 0, // location off until chosen at 0 4 7 7
         pocsag_fast: 0,
         popups: true,
         key_beep: true,
@@ -807,6 +812,9 @@ impl Settings {
         }
         if self.gps > GPS_AUTO {
             self.gps = GPS_AUTO;
+        }
+        if self.jl1_loc > 2 {
+            self.jl1_loc = 0; // a damaged record never starts sending a location
         }
         if self.local as usize >= crate::local::RANGES.len() {
             self.local = Self::DEFAULT.local; // CHAN-34

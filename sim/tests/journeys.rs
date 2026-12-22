@@ -512,6 +512,26 @@ fn jl1_10m_preset_and_hf_receive() {
     assert!(!r.sim.radio().live.tx.keyed, "HF receive never keys");
 }
 
+/// JL1 Send location (0 4 7 7): Off by default, the knob cycles
+/// Off -> Grid -> Grid+GPS; with Grid chosen the default CQ carries the
+/// simulator fix's square ("CQ VA7FER FN25DK").
+#[test]
+fn jl1_send_location_grid_cq() {
+    let mut r = Radio::new();
+    r.run("menu 0 4 7; expect text \"Send location\"; expect text \"Off\"");
+    assert_eq!(r.sim.app().settings().jl1_loc, 0, "off until chosen");
+    r.run("type 7; press RIGHT; expect text \"Grid\"");
+    assert_eq!(r.sim.app().settings().jl1_loc, 1);
+    r.run("press RIGHT; expect text \"Grid+GPS\"");
+    assert_eq!(r.sim.app().settings().jl1_loc, 2);
+    r.run("press LEFT; expect text \"Grid\"");
+    r.run("menu 0 4 7 4; wait 1s; expect screen \"JL1 Tool\"");
+    r.run("press OK; type 3; press OK; wait 300ms; expect text \"TX: sending\"");
+    let p = r.sim.app().jl1.pending.expect("the CQ queued to send");
+    let m = ferrite_core::jl1::message(&p).unwrap();
+    assert_eq!(m.text(), b"CQ VA7FER FN25DK");
+}
+
 /// The crossband repeater refuses to start with both sides on one chip, and says why (XB-2).
 #[test]
 fn crossband_refuses_one_chip() {

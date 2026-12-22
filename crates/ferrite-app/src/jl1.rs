@@ -1,7 +1,7 @@
 //! JungleLink JL1 terminal state. Copyright (c) 2026 DX Jungle.
 //! SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{App, Screen};
-use crate::data::{Event, Src, PART_LONG};
+use crate::data::{Event, Fix, Pos, Src, PART_LONG};
 use ferrite_core::{jl1::{self, Message, TxPacket}, msg::RadioCmd};
 use ferrite_ui::text::Buf;
 
@@ -41,6 +41,39 @@ pub const TEMPLATES: [&[u8]; 16] = [
     b"STANDBY", b"CALL ME", b"QSY VOICE", b"SIGNAL TEST", b"REPORT PSE",
     b"ALL OK", b"NEED HELP", b"QRT", b"73", b"BEER TIME",
 ];
+/// 0 4 7 7 Send location: off (default), the grid square, or grid plus
+/// GPS coordinates. The grid is what we send; the coordinates are the
+/// optional extra, only with a fix. A location is only ever sent when
+/// the user chose Grid or Grid+GPS here.
+pub const LOC_OFF:u8=0;
+pub const LOC_GRID:u8=1;
+pub const LOC_GRID_GPS:u8=2;
+pub const LOC_NAMES:[&[u8];3]=[b"Off",b"Grid",b"Grid+GPS"];
+/// The 6-character Maidenhead square in capitals ("JO22AB"), from the same
+/// conversion the GPS screens use ([`crate::screens::lists::grid`]).
+pub fn grid_text(pos:Pos)->[u8;6] {
+    let mut g=crate::screens::lists::grid(pos);
+    g[4]=g[4].to_ascii_uppercase();g[5]=g[5].to_ascii_uppercase();g
+}
+/// Compact coordinates, 4 decimals (about 11 m): "52.0907N 5.1214E",
+/// "33.8688S 151.2093E". Integer maths, rounded, never past the globe.
+pub fn gps_text(pos:Pos)->Buf<24> {
+    let pos=pos.on_globe();
+    let mut b=Buf::<24>::new();
+    let part=|b:&mut Buf<24>,v:i32,hemis:[u8;2]| {
+        let a=(v as i64).abs();
+        let mut deg=a/10_000_000;
+        let mut frac=((a%10_000_000)+500)/1000; // 4 decimals, rounded
+        if frac>=10_000 {deg+=1;frac=0;}
+        let _=ufmt::uwrite!(b,"{}.",deg);
+        for d in [1000,100,10,1] {b.push(&[b'0'+(frac/d%10) as u8]);}
+        b.push(&[hemis[(v<0) as usize]]);
+    };
+    part(&mut b,pos.lat,[b'N',b'S']);
+    b.push(b" ");
+    part(&mut b,pos.lon,[b'E',b'W']);
+    b
+}
 pub struct State {
     pub open:bool,
     pub slot:u8,
@@ -67,6 +100,11 @@ pub struct State {
     /// so no ACK either; answer on 10 m FM or 70 cm. Session only, off at
     /// power-on; leaving HF mode pauses it, coming back resumes it.
     pub hf:bool,
+    /// The radio's own recent GPS fix, noted each tick while the tool is
+    /// open (the App holds no data store; PTT sends without one). None:
+    /// no fix -- the fixed position (0 6 9) is the fallback, never a
+    /// guessed location.
+    pub gps_pos:Option<Pos>,
     /// The Jl1Slot mask last sent to the Radio task, so repeats cost no queue room.
     pub sent:u8,
     pub version:u32,
@@ -83,7 +121,7 @@ pub struct State {
     ack_bitmap:u32,
 }
 impl Default for State {
-    fn default()->Self {Self{open:false,slot:0,freq:DEFAULT_FREQ,draft:[0;jl1::MAX_TEXT],len:0,pending:None,busy:false,stop:false,unseen:0,heard:0,last:[0;10],last_len:0,carrier:false,log_open:false,hf:false,sent:0,version:0,status:0,id:1,last_tx:0,ack_hash:0,ack_msg:0,ack_bitmap:0}}
+    fn default()->Self {Self{open:false,slot:0,freq:DEFAULT_FREQ,draft:[0;jl1::MAX_TEXT],len:0,pending:None,busy:false,stop:false,unseen:0,heard:0,last:[0;10],last_len:0,carrier:false,log_open:false,hf:false,gps_pos:None,sent:0,version:0,status:0,id:1,last_tx:0,ack_hash:0,ack_msg:0,ack_bitmap:0}}
 }
 impl App {
     pub fn jl1_enter(&mut self)->bool {
@@ -181,6 +219,35 @@ impl App {
         self.set.jl1_fav=i%16;
         self.jl1.version=self.jl1.version.wrapping_add(1);
     }
+    /// 0 4 7 7 as read: anything past GPS reads as Off, so a damaged
+    /// record never starts sending a location.
+    pub fn jl1_loc(&self)->u8 { if self.set.jl1_loc<=LOC_GRID_GPS {self.set.jl1_loc} else {LOC_OFF} }
+    /// Note the store's fix (each tick while the tool is open): only the
+    /// radio's own recent GPS fix counts -- not the phone's position and
+    /// not the fixed position standing in for one (that is the fallback
+    /// in [`App::jl1_location`], read from the settings).
+    pub fn jl1_note_fix(&mut self,fix:Option<Fix>) {
+        self.jl1.gps_pos=fix.filter(|f|!f.phone && f.age_s!=crate::gpsdata::FIXED_AGE).map(|f|f.pos);
+    }
+    /// The location to append to a send, if 0 4 7 7 chose one and a
+    /// position is known: always the 6-character grid square (of the GPS
+    /// fix, else of the fixed position, 0 6 9); Grid+GPS adds the fix's
+    /// coordinates after it when there is a fix. None when off or no
+    /// position is known -- never a guessed location, and a send is
+    /// never refused for it.
+    pub fn jl1_location(&self)->Option<Buf<32>> {
+        if self.jl1_loc()==LOC_OFF {return None;}
+        let fixed=self.set.fixed_on.then_some(self.set.fixed);
+        let pos=self.jl1.gps_pos.or(fixed)?;
+        let mut b=Buf::<32>::from(&grid_text(pos)[..]);
+        if self.jl1_loc()==LOC_GRID_GPS {
+            if let Some(fix)=self.jl1.gps_pos {
+                b.push(b" ");
+                b.push(gps_text(fix).as_bytes());
+            }
+        }
+        Some(b)
+    }
     pub fn jl1_request(&mut self,kind:Kind)->bool {
         // No busy lockout: a carrier on the channel never refuses a JL1 send the user asked for.
         if !self.jl1.open || self.jl1.busy || self.tx_busy() {return false;}
@@ -188,23 +255,52 @@ impl App {
         // Quick Send: a plain CHAT broadcast "<callsign> <template>" to all
         // stations, like CQ but without the CQ kind, so receivers show the
         // text as written. Broadcast is never ACKed (web semantics).
-        let mut quick=[0u8;jl1::MAX_TEXT];
-        let body:&[u8]=match kind {
-            Kind::Cq=>call,
-            Kind::Free=>&self.jl1.draft[..self.jl1.len as usize],
+        let mut buf=[0u8;jl1::MAX_TEXT];
+        let mut n=match kind {
+            // CQ payload is the callsign alone, as before; receivers show
+            // it as "CQ <callsign>", and with a location chosen the
+            // payload "<callsign> <location>" shows "CQ <callsign> <location>".
+            Kind::Cq=>{
+                buf[..call.len()].copy_from_slice(call);
+                call.len()
+            }
+            Kind::Free=>{
+                let d=&self.jl1.draft[..self.jl1.len as usize];
+                buf[..d.len()].copy_from_slice(d);
+                d.len()
+            }
             Kind::Quick(i)=>{
                 let t=TEMPLATES[i as usize % 16];
                 let n=call.len().min(jl1::MAX_TEXT-1-t.len());
-                quick[..n].copy_from_slice(&call[..n]);
-                quick[n]=b' ';
-                quick[n+1..n+1+t.len()].copy_from_slice(t);
-                &quick[..n+1+t.len()]
+                buf[..n].copy_from_slice(&call[..n]);
+                buf[n]=b' ';
+                buf[n+1..n+1+t.len()].copy_from_slice(t);
+                n+1+t.len()
             }
         };
+        // 0 4 7 7: append the location. If it does not fit the one
+        // fragment the text goes as written -- never silently cut -- and
+        // the toast says the location stayed behind.
+        let mut note:Option<&[u8]>=None;
+        if self.jl1_loc()!=LOC_OFF {
+            match self.jl1_location() {
+                Some(loc)=>{
+                    if n+1+loc.as_bytes().len()<=jl1::MAX_TEXT {
+                        buf[n]=b' ';n+=1;
+                        buf[n..n+loc.as_bytes().len()].copy_from_slice(loc.as_bytes());
+                        n+=loc.as_bytes().len();
+                    } else {
+                        note=Some(b"no room, sent without");
+                    }
+                }
+                None=>note=Some(b"no position known"),
+            }
+        }
         let id=self.jl1.id.wrapping_add(1).max(1);
-        let Some(p)=jl1::broadcast(call,body,id,kind==Kind::Cq) else {
+        let Some(p)=jl1::broadcast(call,&buf[..n],id,kind==Kind::Cq) else {
             self.show_toast(b"JL1 not sent",b"Check call/text",false);return false;
         };
+        if let Some(why)=note {self.show_toast(b"JL1 location",why,false);}
         // One frame at normal speed (QPSK), never a retransmission.
         self.jl1.id=id; self.jl1.last_tx=id;
         self.jl1.pending=Some(p);self.jl1.busy=true;self.jl1.stop=false;self.jl1.status=1;
@@ -466,5 +562,120 @@ mod tests {
         let mut n = 0;
         assert!(log_message(&m, 43_475_000, 2, &mut |e| { n += 1; assert_eq!(e.part, 0); true }));
         assert_eq!(n, 1);
+    }
+
+    const UTRECHT: Pos = Pos { lat: 520_907_000, lon: 51_214_000 }; // 52.0907N 5.1214E
+
+    fn sent_text(app: &mut App) -> std::vec::Vec<u8> {
+        let p = app.jl1.pending.take().unwrap();
+        let m = message(&p).unwrap();
+        app.jl1_finished(true);
+        m.text().to_vec()
+    }
+
+    #[test]
+    fn location_formats() {
+        assert_eq!(&grid_text(UTRECHT), b"JO22NC");
+        assert_eq!(gps_text(UTRECHT).as_bytes(), b"52.0907N 5.1214E");
+        // Southern/western hemispheres, rounding carry, off-globe clamped.
+        assert_eq!(gps_text(Pos { lat: -338_688_000, lon: 1_512_093_000 }).as_bytes(), b"33.8688S 151.2093E");
+        assert_eq!(gps_text(Pos { lat: 529_999_999, lon: -1 }).as_bytes(), b"53.0000N 0.0000W");
+        assert_eq!(gps_text(Pos { lat: i32::MAX, lon: i32::MIN }).as_bytes(), b"90.0000N 180.0000W");
+    }
+
+    #[test]
+    fn cq_and_messages_carry_location_when_chosen() {
+        let mut app = app();
+        assert!(app.jl1_enter());
+        // Default Off: CQ is the callsign alone, templates as before, even
+        // with a fix and a fixed position known.
+        app.jl1.gps_pos = Some(UTRECHT);
+        app.set.fixed_on = true;
+        app.set.fixed = UTRECHT;
+        assert!(app.jl1_request(Kind::Cq));
+        assert_eq!(sent_text(&mut app), b"CQ PD1TWO");
+        assert!(app.jl1_request(Kind::Quick(1)));
+        assert_eq!(sent_text(&mut app), b"PD1TWO QRV VOICE");
+        // Grid: CQ gains "CQ <grid>", templates and free text the grid.
+        app.set.jl1_loc = LOC_GRID;
+        assert!(app.jl1_request(Kind::Cq));
+        assert_eq!(sent_text(&mut app), b"CQ PD1TWO JO22NC");
+        assert!(app.jl1_request(Kind::Quick(1)));
+        assert_eq!(sent_text(&mut app), b"PD1TWO QRV VOICE JO22NC");
+        app.jl1.draft[..5].copy_from_slice(b"HALLO");
+        app.jl1.len = 5;
+        assert!(app.jl1_request(Kind::Free));
+        assert_eq!(sent_text(&mut app), b"HALLO JO22NC");
+        // Grid+GPS: the square, then the coordinates.
+        app.set.jl1_loc = LOC_GRID_GPS;
+        assert!(app.jl1_request(Kind::Cq));
+        assert_eq!(sent_text(&mut app), b"CQ PD1TWO JO22NC 52.0907N 5.1214E");
+        assert!(app.jl1_request(Kind::Quick(15)));
+        assert_eq!(sent_text(&mut app), b"PD1TWO BEER TIME JO22NC 52.0907N 5.1214E");
+    }
+
+    #[test]
+    fn location_fallbacks_never_invent_or_block() {
+        let mut app = app();
+        assert!(app.jl1_enter());
+        app.set.jl1_loc = LOC_GRID_GPS;
+        // No fix, fixed position set: just its grid, no coordinates.
+        app.set.fixed_on = true;
+        app.set.fixed = UTRECHT;
+        assert!(app.jl1_request(Kind::Cq));
+        assert_eq!(sent_text(&mut app), b"CQ PD1TWO JO22NC");
+        // Grid without a fix uses the fixed position too.
+        app.set.jl1_loc = LOC_GRID;
+        assert!(app.jl1_request(Kind::Quick(1)));
+        assert_eq!(sent_text(&mut app), b"PD1TWO QRV VOICE JO22NC");
+        // No position at all: sent without, never refused.
+        app.set.fixed_on = false;
+        app.set.jl1_loc = LOC_GRID_GPS;
+        assert!(app.jl1_request(Kind::Cq));
+        assert_eq!(sent_text(&mut app), b"CQ PD1TWO");
+        assert!(app.jl1_request(Kind::Quick(1)));
+        assert_eq!(sent_text(&mut app), b"PD1TWO QRV VOICE");
+        // A damaged setting value reads as Off.
+        app.set.jl1_loc = 200;
+        app.jl1.gps_pos = Some(UTRECHT);
+        assert_eq!(app.jl1_loc(), LOC_OFF);
+        assert!(app.jl1_request(Kind::Cq));
+        assert_eq!(sent_text(&mut app), b"CQ PD1TWO");
+    }
+
+    #[test]
+    fn location_left_behind_when_no_room() {
+        let mut app = app();
+        assert!(app.jl1_enter());
+        app.set.jl1_loc = LOC_GRID;
+        app.jl1.gps_pos = Some(UTRECHT);
+        // 58 chars + " JO22NC" = 65 > 64: text whole, location omitted.
+        app.jl1.draft = [b'A'; jl1::MAX_TEXT];
+        app.jl1.len = 58;
+        assert!(app.jl1_request(Kind::Free));
+        assert_eq!(sent_text(&mut app), std::vec![b'A'; 58]);
+        // 57 + 7 = 64 exactly: it fits.
+        app.jl1.len = 57;
+        assert!(app.jl1_request(Kind::Free));
+        let mut want = std::vec![b'A'; 57];
+        want.extend_from_slice(b" JO22NC");
+        assert_eq!(sent_text(&mut app), want);
+    }
+
+    #[test]
+    fn note_fix_takes_only_the_radios_own_fix() {
+        let mut app = app();
+        let fix = |age_s: u16, phone: bool| Fix {
+            pos: UTRECHT, three_d: true, alt_m: 0, speed_kmh: 0, heading: 0,
+            hdop_x10: 0, used: 9, age_s, utc_s: 0, phone, phone_send: false,
+        };
+        app.jl1_note_fix(Some(fix(3, false)));
+        assert_eq!(app.jl1.gps_pos, Some(UTRECHT));
+        app.jl1_note_fix(Some(fix(3, true))); // the phone's: not the radio's GPS
+        assert_eq!(app.jl1.gps_pos, None);
+        app.jl1_note_fix(Some(fix(crate::gpsdata::FIXED_AGE, false))); // fixed stand-in
+        assert_eq!(app.jl1.gps_pos, None);
+        app.jl1_note_fix(None);
+        assert_eq!(app.jl1.gps_pos, None);
     }
 }

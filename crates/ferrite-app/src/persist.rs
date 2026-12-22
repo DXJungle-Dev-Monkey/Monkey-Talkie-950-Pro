@@ -194,7 +194,7 @@ macro_rules! settings_fields {
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
             tx_hpf, preemph, rx_hpf, deemph, spk_gain, permit_vol, rx_gate,
             // Keep Ferrite's 0.9.15 fields in their original positions; DX Jungle fields append after them.
-            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq, jl1_fav,
+            p2000_mode, p2000_freq, p2000_cap, jl1_on, jl1_freq, jl1_fav, jl1_loc,
         } }
     };
 }
@@ -458,8 +458,8 @@ pub(crate) const BYTES_0915: usize = 2;
 /// DX Jungle: P2000 mode, frequency and capcode appended after Ferrite 0.9.15 settings.
 pub(crate) const P2000_BYTES: usize = 1 + 4 + 4;
 
-/// DX Jungle: JL1 decoder on/off, frequency and Quick Send favourite appended after the P2000 settings.
-pub(crate) const JL1_BYTES: usize = 1 + 4 + 1;
+/// DX Jungle: JL1 decoder on/off, frequency, Quick Send favourite and send-location appended after P2000.
+pub(crate) const JL1_BYTES: usize = 1 + 4 + 1 + 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -700,9 +700,29 @@ mod tests {
         b.load(&mut SliceSource(&rec));
         assert_eq!(b.jl1_fav, 15);
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&rec[..rec.len() - 1]));
+        old.load(&mut SliceSource(&rec[..rec.len() - 2])); // favourite and send-location absent
         assert_eq!(old.jl1_fav, Settings::DEFAULT.jl1_fav);
         assert_eq!(old.jl1_fav, 1);
+    }
+
+    /// 0 4 7 7 Send location is appended after the favourite: it
+    /// round-trips, an older record loads Off, and a damaged value is
+    /// sanitized back to Off (a location is never sent unchosen).
+    #[test]
+    fn jl1_location_appended_old_records_default_off() {
+        assert_eq!(Settings::DEFAULT.jl1_loc, 0);
+        assert_eq!(Settings::FRESH.jl1_loc, 0);
+        let a = Settings { jl1_loc: 2, ..Settings::DEFAULT };
+        let rec = saved(&a);
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&rec));
+        assert_eq!(b.jl1_loc, 2);
+        let mut old = Settings::DEFAULT; // the base a record loads over
+        old.load(&mut SliceSource(&rec[..rec.len() - 1]));
+        assert_eq!(old.jl1_loc, 0, "no byte in the record: Off");
+        let mut damaged = Settings { jl1_loc: 200, ..Settings::DEFAULT };
+        damaged.sanitize();
+        assert_eq!(damaged.jl1_loc, 0);
     }
 
     #[test]

@@ -1600,6 +1600,11 @@ impl App {
             let carrier = live.slots[slot as usize % SLOTS].carrier;
             // No version bump: carrier flicker must not repaint the tool page (its status band keys on it).
             self.jl1.carrier = carrier;
+            // 0 4 7 7: the GPS fix a send may append, noted here because
+            // PTT in the tool sends without a data store at hand.
+            if self.jl1.open {
+                self.jl1_note_fix(store.data().fix());
+            }
         }
         if let Some(t) = self.toast.filter(|t| after(now, t.until)) {
             self.toast = None;
