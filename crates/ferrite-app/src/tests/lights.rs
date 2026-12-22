@@ -36,7 +36,8 @@ fn dark_and_wake() {
     assert!(!t.app.dark());
 }
 
-/// LEDs: red TX, green RX; dark: the heartbeat in the battery's colour; DISP-21.1: red, green, red while something is
+/// LEDs: red TX, green RX (not the decoder slot C's carrier); dark: an orange heartbeat whatever the battery or
+/// active VFO; DISP-21.1: red, green, red while something is
 /// unread, one colour at a time; DISP-21.2: each flash 120 ms.
 #[test]
 fn led_heartbeat() {
@@ -71,10 +72,10 @@ fn led_heartbeat() {
         }
         (flashes, colour)
     };
-    assert_eq!(count(&mut t, dev(90, false), 5000), (1, (false, true)), "green above 80 %");
-    assert_eq!(count(&mut t, dev(50, false), 5000), (1, (true, true)), "yellow: both");
-    assert_eq!(count(&mut t, dev(10, true), 5000), (1, (true, false)), "red at the low warning");
-    assert_eq!(count(&mut t, dev(25, false), 5000), (1, (true, false)), "SBAR-9.1: red at 30 % and below");
+    assert_eq!(count(&mut t, dev(90, false), 5000), (1, (true, true)), "orange above 80 %");
+    assert_eq!(count(&mut t, dev(50, false), 5000), (1, (true, true)), "orange at 50 %");
+    assert_eq!(count(&mut t, dev(10, true), 5000), (1, (true, true)), "orange at the low warning too");
+    assert_eq!(count(&mut t, dev(25, false), 5000), (1, (true, true)), "orange at 25 %: only unread changes it");
     t.app.inbox = 1;
     assert_eq!(count(&mut t, dev(90, false), 2000).0, 3, "three flashes every 2 s while unread");
     let mut seen = std::vec::Vec::new();
@@ -204,6 +205,8 @@ fn aprs_slot_never_wakes_the_screen() {
     (t.live.slots[2].squelch_open, t.live.slots[2].carrier) = (true, true);
     t.wait(1_000);
     assert!(t.app.dark(), "a packet on C: still dark");
+    let l = t.app.leds(&t.live, &dev(90, false));
+    assert!(!(l.green && !l.red), "the decoder slot's carrier lights no steady green");
     (t.live.slots[2].squelch_open, t.live.slots[2].carrier) = (false, false);
     t.app.notify_message(b"VA7IF", b"73");
     t.wait(200);

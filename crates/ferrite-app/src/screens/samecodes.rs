@@ -163,6 +163,17 @@ impl View for SameCodes {
         app.screen = Screen::SameCodes(s);
     }
 
+    /// The knob moves the cursor in the list, as Up/Down does (and Left/Right are the knob, KEY-19);
+    /// while editing it does nothing, the digits are the entry.
+    fn knob(self, app: &mut App, d: i32, _: &impl ChannelStore) {
+        if self.edit || !self.p2000() && !app.set.wx_region() {
+            return;
+        }
+        let places = self.places() as i32;
+        let at = (self.at() as i32 + d).rem_euclid(places);
+        app.screen = Screen::SameCodes(SameCodes { cur: (self.cur & 0x80) | at as u8, ..self });
+    }
+
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
         app.page(lcd, self.p2000() || app.set.wx_region());
         if !self.p2000() && !app.set.wx_region() {

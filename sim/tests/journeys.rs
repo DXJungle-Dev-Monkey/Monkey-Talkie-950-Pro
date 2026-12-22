@@ -541,8 +541,12 @@ fn p2000_capcodes_list() {
     r.run("type 5; expect screen \"P2000 capcodes\"; expect text \"None set: every capcode shows\"");
     r.run("press OK; type 1111111; press OK; expect text \"1 of 11\"");
     assert_eq!(r.sim.app().settings().p2000_cap_at(0), 1_111_111);
-    r.run("press DOWN; press OK; type 1222222; press OK; expect text \"2 of 11\"");
+    // The knob (and Left/Right, which are the knob, KEY-19) moves to the next
+    // place, as Up/Down does: a second and third capcode go in the same way.
+    r.run("knob 1; press OK; type 1222222; press OK; expect text \"2 of 11\"");
     assert_eq!(r.sim.app().settings().p2000_cap_at(1), 1_222_222);
+    r.run("press RIGHT; press OK; type 1333333; press OK; expect text \"3 of 11\"");
+    assert_eq!(r.sim.app().settings().p2000_cap_at(2), 1_333_333);
     assert!(r.sim.app().settings().p2000_cap_wanted(1_111_111));
     assert!(!r.sim.app().settings().p2000_cap_wanted(999_999));
 }

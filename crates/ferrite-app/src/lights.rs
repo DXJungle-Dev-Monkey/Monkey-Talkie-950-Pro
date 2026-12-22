@@ -12,9 +12,10 @@
 //!   brings a dimmed one back to full brightness, the waking key too (it only wakes).
 //! - **Brightness:** 0 7 4 2's level for the theme (night red its own), as a PWM duty: [`App::backlight_duty`]
 //!   (DISP-16, DISP-23).
-//! - **LEDs:** red while transmitting, green while a slot receives; while the screen is dark, a heartbeat in the
-//!   battery's colour (green above 80 %, yellow = both between the low warning and 80 %, red at or below it):
-//!   one short flash every 5 s, or a double flash every 2 s while a message or alert is unread. A big link transfer
+//! - **LEDs:** red while transmitting, green while a voice slot receives (the decoder slot C's carrier is data
+//!   or raw noise, so it lights nothing, as it never wakes the screen, DISP-15.7); while the screen is dark, an
+//!   orange heartbeat (red and green together): one short flash every 5 s, whatever the battery or the active
+//!   VFO, or a red, green, red pattern every 2 s while a message or alert is unread. A big link transfer
 //!   is tracked (the update's busy note) but lights nothing; only the stock restore flashes green (DISP-30).
 
 use crate::settings::{AUTO_LOCK_TIMES, AUTO_OFF_TIMES, BACKLIGHT_TIMES, DIM_OFF_TIMES};
@@ -157,7 +158,7 @@ impl App {
     }
 
     /// The LEDs (0 7 6).
-    pub fn leds(&self, live: &LiveAll, dev: &Device) -> Leds {
+    pub fn leds(&self, live: &LiveAll, _dev: &Device) -> Leds {
         let mode = self.set.leds;
         if mode == 0 {
             return Leds::default();
@@ -165,8 +166,10 @@ impl App {
         if live.tx.keyed {
             return Leds { red: true, ..Leds::default() };
         }
-        if live.slots.iter().any(|s| s.carrier) {
-            // SQL-13.1: a carrier lights it, not level 0's always-open or monitor
+        if live.slots.iter().enumerate().any(|(i, s)| s.carrier && !self.aprs_slot(i as u8)) {
+            // SQL-13.1: a carrier lights it, not level 0's always-open or monitor. The decoder slot C is
+            // excepted (DISP-15.7): its carrier is packets, pages or raw decoder noise, and a steady green
+            // there mixed with the heartbeat's red into a colour that depended on the active VFO.
             return Leds { green: true, ..Leds::default() };
         }
         // DISP-30 (decision 537): a link transfer lights nothing. Pocket's catch-up after power-on looked like a
@@ -174,14 +177,10 @@ impl App {
         if mode < 2 || !self.dark() {
             return Leds::default();
         }
-        // The heartbeat: one flash in the battery's colour every 5 s, or, while something is unread (DISP-21.1), red,
-        // green, red one after another every 2 s (never both at once: they don't blend into a clear yellow).
-        // SBAR-9.1's levels: green, yellow (both), red.
-        let (red, green) = match ferrite_core::battery::tier(dev.battery_pct, dev.battery_low || dev.battery_cutoff) {
-            0 => (false, true),
-            1 => (true, true),
-            _ => (true, false),
-        };
+        // The heartbeat: one orange flash (red and green together) every 5 s, whatever the battery level or
+        // the active VFO, or, while something is unread (DISP-21.1), red, green, red one after another every
+        // 2 s (never both at once there: the pattern is the unread signal, the orange is the resting one).
+        let (red, green) = (true, true);
         let unread = [(true, false), (false, true), (true, false)];
         let (period, flashes): (u32, &[(bool, bool)]) = if self.badge() > 0 || self.alert & crate::ALERT_UNREAD != 0 { (UNREAD_MS, &unread) } else { (BEAT_MS, &[(red, green)][..]) };
         let t = self.now % period;

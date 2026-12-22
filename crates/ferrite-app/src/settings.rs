@@ -526,7 +526,7 @@ pub const LPM_MODES: [&str; 3] = ["Off", "On", "Auto"];
 /// 0 7 7 3 (PWR-24.3): the battery % Auto enters below.
 pub const LPM_BELOW: [u8; 4] = [10, 20, 30, 40];
 pub const KEYPAD_LIGHTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0With screen\0On key press\0Always\0");
-/// 0 7 6's values: the heartbeat is the dark-screen flash in the battery's colour. Short enough for the menu's
+/// 0 7 6's values: the heartbeat is the dark-screen orange flash. Short enough for the menu's
 /// value column and the terminal's `set` (24 characters).
 pub const LED_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0RX and TX\0RX, TX, heartbeat\0");
 /// 0 7 8's values, minutes (0 off).

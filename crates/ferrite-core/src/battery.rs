@@ -81,7 +81,7 @@ pub fn bars(pct: u8) -> u8 {
     }
 }
 
-/// SBAR-9.1, DISP-21: the battery's colour by its level, for the bar's icon and the LED heartbeat alike: 0 green
+/// SBAR-9.1, DISP-21: the battery's colour by its level, for the bar's icon: 0 green
 /// above 80 %, 1 yellow (amber) down to 31 %, 2 red at 30 % and below, or at the low warning or cut-off whatever
 /// the percentage says (Alex, Oct 22, 2026; decision 239).
 pub fn tier(pct: u8, low: bool) -> u8 {
