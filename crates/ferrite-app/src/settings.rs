@@ -205,6 +205,11 @@ pub struct Settings {
     pub p2000_mode: bool,
     pub p2000_freq: Freq10,
     pub p2000_cap: u32,
+    /// 0 4 5 5: the user's own P2000 capcodes (up to [`P2000_CAPS`]), beside
+    /// the single filter above: a page shows when its capcode is the filter
+    /// or in this list; both empty shows every capcode. Packed 21 bits each
+    /// (a capcode's width), read and written by the helpers below.
+    pub p2000_caps: [u8; P2000_CAPS_BYTES],
     /// 0 4 7 (JL1 decoder): the background JL1 decoder holds slot C like Pager mode (DEC-20), raw audio
     /// to the decoder, speaker muted; its frequency in 10 Hz units.
     pub jl1_on: bool,
@@ -565,8 +570,50 @@ pub const COORD_FORMATS: [&str; 4] = ["Decimal", "DDM", "DMS", "Grid square"];
 pub const COORD_FORMAT_LIST: ferrite_core::strtab::List = ferrite_core::strtab::List("Decimal\0DDM\0DMS\0Grid square\0");
 /// Up to 8 SAME location codes (WX-10).
 pub const SAME_CODES: usize = 8;
+/// Up to 16 user capcodes in the P2000 list (0 4 5 5), packed 21 bits each.
+pub const P2000_CAPS: usize = 16;
+/// The packed capcode list's bytes: 16 capcodes of 21 bits.
+pub const P2000_CAPS_BYTES: usize = P2000_CAPS * 21 / 8;
 
 impl Settings {
+    /// P2000 capcode filter (0 4 5 3 and the list at 0 4 5 5): with neither
+    /// set every capcode shows; set, only the single filter's capcode and
+    /// the list's (so e.g. fire and ambulance group capcodes together).
+    pub fn p2000_cap_wanted(&self, capcode: u32) -> bool {
+        (self.p2000_cap == 0 && self.p2000_caps_set() == 0)
+            || capcode == self.p2000_cap
+            || (0..P2000_CAPS).any(|i| self.p2000_cap_at(i) == capcode)
+    }
+
+    /// How many capcodes the P2000 list holds.
+    pub fn p2000_caps_set(&self) -> usize {
+        (0..P2000_CAPS).filter(|&i| self.p2000_cap_at(i) != 0).count()
+    }
+
+    /// The capcode at list place `i` (0 = empty).
+    pub fn p2000_cap_at(&self, i: usize) -> u32 {
+        let bit = i * 21;
+        let mut v = 0u32;
+        for k in 0..21 {
+            let b = bit + k;
+            v |= (((self.p2000_caps[b / 8] >> (b % 8)) & 1) as u32) << k;
+        }
+        v
+    }
+
+    /// Put `capcode` at list place `i` (0 clears it).
+    pub fn set_p2000_cap_at(&mut self, i: usize, capcode: u32) {
+        let bit = i * 21;
+        for k in 0..21 {
+            let b = bit + k;
+            if capcode >> k & 1 != 0 {
+                self.p2000_caps[b / 8] |= 1 << (b % 8);
+            } else {
+                self.p2000_caps[b / 8] &= !(1 << (b % 8));
+            }
+        }
+    }
+
     /// KISS-6: the cable carries raw KISS (0 5 8 on Cable).
     pub fn kiss_on_cable(&self) -> bool {
         self.kiss_port == 1
@@ -640,6 +687,7 @@ impl Settings {
         p2000_mode: false,
         p2000_freq: 16_965_000,
         p2000_cap: 0,
+        p2000_caps: [0; P2000_CAPS_BYTES],
         jl1_on: false,
         jl1_freq: 43_475_000,
         jl1_fav: 1, // template 02, QRV VOICE

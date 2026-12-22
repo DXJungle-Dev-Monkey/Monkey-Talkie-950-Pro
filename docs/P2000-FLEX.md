@@ -67,3 +67,11 @@ De pagina-wachtrij teller meet alleen verlies nadat de decoder al een Page heeft
 ## P2000 direct kiezen
 
 P2000 heeft ook een eigen instellingenroute: Menu 0 → 4 → 6. Daar staan Decode (Off/On), de frequentie (standaard 169.650 MHz), de optionele capcodefilter en de ontvangen pagina's. Decode On zet slot C op P2000 FLEX; Off geeft slot C weer vrij. De algemene Pager-keuze onder Menu 0 → 4 → 2 blijft beschikbaar voor POCSAG of P2000.
+
+## Capcodes: eigen lijst (0 4 5 5)
+
+Naast de enkele capcodefilter (0 4 5 3) kan de gebruiker onder **Menu 0 → 4 → 5 → 5 "Capcodes"** tot **16 eigen capcodes** invoeren, bijvoorbeeld de groepscapcodes van brandweer en ambulance in de eigen regio om die tegelijk te monitoren. Er is bewust geen ingebouwde regio-lijst: capcodes voert de gebruiker zelf in.
+
+- Lijst leeg én geen enkele filter: alle capcodes worden getoond (menu toont "All").
+- Lijst gevuld: alleen pagina's van die capcodes (plus eventueel de enkele filter van 0 4 5 3) komen in eventlog, badge en toast; een tone-only pagina van een capcode in de lijst wordt ook getoond.
+- Invoeren: OK op een plek, cijfers typen (capcode 1–2097151), OK bewaart; `*` wist een plek; dubbele capcodes worden geweigerd. De lijst blijft bewaard over een power cycle (append-only in het settings-record; oudere records laden een lege lijst en behouden hun P2000-modus).

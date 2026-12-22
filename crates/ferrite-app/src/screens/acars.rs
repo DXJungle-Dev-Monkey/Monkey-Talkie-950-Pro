@@ -508,7 +508,7 @@ impl View for Acars {
             app.screen = Screen::Acars(me);
             return me.render(app, lcd, cx);
         }
-        app.page(lcd, (self.detail, self.strip));
+        app.page(lcd, (self.detail, self.strip, app.set.acars_text)); // the * filter redraws the whole list
         if self.strip && !self.detail {
             Self::strip(app, lcd, cx.live);
         }

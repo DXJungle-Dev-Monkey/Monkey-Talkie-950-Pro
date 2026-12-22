@@ -266,6 +266,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 26] = [
         "Frequency|169.650|", txtc!("P2000 frequency in MHz; OK types it."),
         "Capcode filter|None|", txtc!("Keep only this capcode; OK types it, # clears it."),
         "Pages||", txtc!("P2000 pages heard, newest first."),
+        "Capcodes|All|", txtc!("Your own capcodes to monitor together; empty shows all."),
     )),
     ((4, 6), items!(
         "SAME|On|", txtc!("Decode weather alerts."),
@@ -1215,6 +1216,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             if app.pages_unread > 0 { let _ = uwrite!(b, "{} new", app.pages_unread); }
             false
         }
+        [4, 5, 5] => {
+            let n = s.p2000_caps_set();
+            if n == 0 { b.set(b"All"); } else { let _ = uwrite!(b, "{} set", n); }
+            n > 0
+        }
         [4, 7] => {
             if s.jl1_on {
                 b.set(crate::slot::mhz3(s.jl1_freq).as_bytes());
@@ -1507,6 +1513,7 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [4, 7, 7] => s.jl1_loc = d.jl1_loc,
         [4, 5, 2] => { s.p2000_freq = d.p2000_freq; app.pager_retune(); },
         [4, 5, 3] => s.p2000_cap = d.p2000_cap,
+        [4, 5, 5] => s.p2000_caps = d.p2000_caps,
         [4, 2, 3] => {
             if s.p2000_mode { s.p2000_freq = d.p2000_freq; } else { s.pocsag_freq = d.pocsag_freq; }
             app.pager_retune();

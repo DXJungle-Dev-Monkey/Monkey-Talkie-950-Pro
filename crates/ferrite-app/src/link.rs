@@ -29,7 +29,7 @@ use ferrite_ui::text::Buf;
 
 /// The longest record a `WRITE` assembles: the settings alone (the store's 1 KB record adds the slots; a test checks
 /// their real length against it).
-pub const RECORD_MAX: usize = 512;
+pub const RECORD_MAX: usize = 544; // the settings record with DX Jungle's appended fields (539 bytes)
 /// A port stays in link mode this long after its last frame (TERM-2), then the first bytes decide again.
 pub const ACTIVE_MS: u32 = 10_000;
 /// A write session with no frame for this long ends by itself (its progress screen closes).

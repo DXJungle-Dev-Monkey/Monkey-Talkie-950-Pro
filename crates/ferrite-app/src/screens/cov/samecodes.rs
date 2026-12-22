@@ -79,3 +79,54 @@ fn elsewhere_none() {
     t.tap(Key::Exit);
     assert_ne!(t.name(), "Location codes");
 }
+
+/// 0 4 5 5: the user's P2000 capcodes — type one in, a second, duplicates and
+/// out-of-range refused, * clears; empty means every capcode shows.
+#[test]
+fn p2000_capcodes_type_keep_and_clear() {
+    let mut t = T::new();
+    t.open(Dest::Capcodes);
+    assert_eq!(t.name(), "P2000 capcodes");
+    t.shows("P2000 capcodes");
+    t.shows("0 of 16");
+    t.shows("None set: every capcode shows. Type your own.");
+    t.tap(Key::Menu);
+    digits(&mut t, &[1, 1, 1, 1, 1, 1, 1]);
+    t.shows("1111111");
+    t.tap(Key::Menu);
+    assert_eq!(t.toast(), "Capcode / 1111111");
+    assert_eq!(t.app.set.p2000_cap_at(0), 1_111_111);
+    t.shows("1 of 16");
+    t.shows("Only these capcodes (and 0 4 5 3) show.");
+    t.tap(Key::Down);
+    t.tap(Key::Menu);
+    digits(&mut t, &[1, 1, 1, 1, 1, 1, 1]);
+    t.tap(Key::Menu);
+    assert_eq!(t.toast(), "Bad code / already in the list");
+    for _ in 0..7 {
+        t.tap(Key::Exit);
+    }
+    t.tap(Key::Exit); // back to the list
+    t.tap(Key::Menu);
+    digits(&mut t, &[9, 9, 9, 9, 9, 9, 9]);
+    t.tap(Key::Menu);
+    assert_eq!(t.toast(), "Bad code / capcode: 1 to 2097151");
+    for _ in 0..7 {
+        t.tap(Key::Exit);
+    }
+    t.tap(Key::Exit);
+    t.tap(Key::Menu);
+    digits(&mut t, &[1, 2, 2, 2, 2, 2, 2]);
+    t.tap(Key::Menu);
+    assert_eq!(t.app.set.p2000_cap_at(1), 1_222_222);
+    t.tap(Key::Star);
+    assert_eq!(t.toast(), "Capcode / cleared");
+    assert_eq!(t.app.set.p2000_cap_at(1), 0);
+    // the list pages by eight following the cursor
+    for _ in 0..8 {
+        t.tap(Key::Down);
+    }
+    t.shows("10");
+    t.tap(Key::Exit);
+    assert_ne!(t.name(), "P2000 capcodes");
+}

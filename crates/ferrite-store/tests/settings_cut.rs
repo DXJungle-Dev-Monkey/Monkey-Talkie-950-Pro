@@ -42,10 +42,11 @@ fn settings_saves_share_a_sector_until_it_is_full() {
         assert!(s.save(&app(v)));
     }
     let f = s.into_parts().0;
-    // 70 more saves: an erase each time a sector fills (6 records of 598 bytes in its 4 KB), against 70
+    // 70 more saves: an erase each time a sector fills (5 records of 640 bytes in its 4 KB; DX Jungle's
+    // appended P2000/JL1/capcode fields grew the record), against 70
     // before decision 377.
     let e = erases(&f) - first;
-    assert_eq!(e, 11, "{e} erases for 70 saves");
+    assert_eq!(e, 14, "{e} erases for 70 saves");
     assert_eq!(stored(f).1, Some(70));
 }
 

@@ -398,6 +398,9 @@ impl App {
             noted |= self.drawn.hash[R_ROW + i] == 2;
             if self.dirty(R_ROW + i, blank) {
                 lcd.fill(0, y0 + i as i32 * h, 240, h, BG);
+                // the clear painted over the scroll cue's strip too: forget
+                // it, so scroll_cue draws it again (DISP-31, monkey seed 1002)
+                self.drawn.hash[R_SCROLL] = 0;
             }
         }
         if noted && from > 0 {

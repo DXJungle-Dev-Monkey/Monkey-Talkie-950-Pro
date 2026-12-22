@@ -138,18 +138,26 @@ impl App {
     /// event log record to keep (INBOX-6). `names` are the pager names (DEC-24, the store's). None when it is
     /// dropped.
     pub fn pager_hit(&mut self, p: &Page, live: &LiveAll, names: &dyn crate::data::Data) -> Option<Event> {
-        let cap = if self.set.p2000_mode { self.set.p2000_cap } else { self.set.pocsag_cap };
-        if cap != 0 && p.capcode != cap {
+        // P2000: the single filter (0 4 5 3) plus the user's capcode list
+        // (0 4 5 5); both empty shows every capcode. POCSAG: its one filter.
+        let wanted = if self.set.p2000_mode {
+            self.set.p2000_cap_wanted(p.capcode)
+        } else {
+            self.set.pocsag_cap == 0 || p.capcode == self.set.pocsag_cap
+        };
+        if !wanted {
             return None;
         }
+        let cap = if self.set.p2000_mode { self.set.p2000_cap } else { self.set.pocsag_cap };
+        let filter_set = cap != 0 || (self.set.p2000_mode && self.set.p2000_caps_set() > 0);
         let name = names.pager_name_of(p.capcode);
         // DEC-24.2: Named only keeps the named capcodes' pages (the capcode filter, when set, goes first)
         if cap == 0 && !self.set.p2000_mode && self.set.pocsag_named && name.is_none() {
             return None;
         }
-        // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names or a named one (a
+        // DEC-4.2: a tone-only or empty page is shown only for a capcode the filter names or a named one (a
         // pager's own alert, DEC-24.1); DEC-20.1: the card counts what was hidden
-        if cap == 0 && name.is_none() && page_empty(p) || self.page_repeat(p) {
+        if !filter_set && name.is_none() && page_empty(p) || self.page_repeat(p) {
             self.pages_hidden = self.pages_hidden.saturating_add(1);
             return None;
         }
@@ -472,6 +480,33 @@ mod tests {
             true
         });
         assert_eq!((e.part, parts.len(), parts[0].text.as_bytes()), (PART_LONG, 1, &text[64..65]));
+    }
+
+    /// P2000 capcode list (0 4 5 5): empty list and no single filter shows
+    /// every capcode; a filled list keeps only its capcodes (fire and
+    /// ambulance together), the single filter adds its own, and a listed
+    /// capcode's tone-only page shows.
+    #[test]
+    fn p2000_capcode_list_filter() {
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        t.app.set.pocsag_on = true;
+        t.app.set.p2000_mode = true;
+        let live = LiveAll::default();
+        let d = crate::sample::Sample::new();
+        assert!(t.app.set.p2000_cap_wanted(999_999), "empty: every capcode");
+        assert!(t.app.pager_hit(&page(999_999, b"ANY"), &live, &d).is_some());
+        t.app.set.set_p2000_cap_at(0, 1_111_111); // e.g. fire
+        t.app.set.set_p2000_cap_at(1, 1_222_222); // e.g. ambulance
+        assert!(t.app.pager_hit(&page(1_111_111, b"FIRE"), &live, &d).is_some());
+        assert!(t.app.pager_hit(&page(1_222_222, b"AMBU"), &live, &d).is_some());
+        assert!(t.app.pager_hit(&page(999_998, b"OTHER"), &live, &d).is_none(), "not in the list");
+        assert!(t.app.pager_hit(&page(1_111_111, b""), &live, &d).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
+        t.app.set.p2000_cap = 1_333_333;
+        assert!(t.app.pager_hit(&page(1_333_333, b"SINGLE"), &live, &d).is_some(), "the single filter adds its capcode");
+        assert!(t.app.pager_hit(&page(999_997, b"OTHER 2"), &live, &d).is_none());
+        // POCSAG keeps its own single filter, untouched by the P2000 list
+        t.app.set.p2000_mode = false;
+        assert!(t.app.pager_hit(&page(999_996, b"POCSAG ANY"), &live, &d).is_some());
     }
 
     /// DEC-23, DEC-23.2: 0 4 2 5's three speeds in the order they are stored (1200 first, so older settings keep

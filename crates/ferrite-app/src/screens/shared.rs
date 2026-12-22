@@ -501,10 +501,14 @@ impl App {
     pub(crate) fn scroll_cue(&mut self, lcd: &mut impl Panel, rows: (usize, usize), y: i32, h: i32, more: bool, top: u32, shown: u32, n: u32) {
         let under = Mix::new().all(&self.drawn.hash[R_ROW + rows.0..(R_ROW + rows.0 + rows.1).min(R_PAGE)]).get();
         let prev = self.drawn.hash[R_SCROLL];
-        // bit 0: the cue is on the screen
-        if !self.dirty(R_SCROLL, (Mix::new().h(&under).h(&y).h(&h).h(&more).h(&top).h(&shown).h(&n).get() & !1) | more as u32) {
+        // bit 0: the cue is on the screen; a flip of `more` always redraws
+        // (the hash alone once collided across a filter toggle, leaving a
+        // stale cue: DISP-31 monkey seed 1002)
+        let hash = (Mix::new().h(&under).h(&y).h(&h).h(&more).h(&top).h(&shown).h(&n).get() & !1) | more as u32;
+        if prev & 1 == more as u32 && !self.dirty(R_SCROLL, hash) {
             return;
         }
+        self.drawn.hash[R_SCROLL] = hash;
         if more {
             self.drawn.cue = w::Cue::new(y, h, top, shown, n);
             w::scroll_cue(lcd, self.drawn.cue);

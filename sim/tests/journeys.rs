@@ -532,6 +532,21 @@ fn jl1_send_location_grid_cq() {
     assert_eq!(m.text(), b"CQ VA7FER FN25DK");
 }
 
+/// 0 4 5 5: the user types their own P2000 capcodes into the list (fire and
+/// ambulance together); empty shows every capcode.
+#[test]
+fn p2000_capcodes_list() {
+    let mut r = Radio::new();
+    r.run("menu 0 4 5; expect text \"Capcodes\"; expect text \"All\"");
+    r.run("type 5; expect screen \"P2000 capcodes\"; expect text \"None set: every capcode shows\"");
+    r.run("press OK; type 1111111; press OK; expect text \"1 of 16\"");
+    assert_eq!(r.sim.app().settings().p2000_cap_at(0), 1_111_111);
+    r.run("press DOWN; press OK; type 1222222; press OK; expect text \"2 of 16\"");
+    assert_eq!(r.sim.app().settings().p2000_cap_at(1), 1_222_222);
+    assert!(r.sim.app().settings().p2000_cap_wanted(1_111_111));
+    assert!(!r.sim.app().settings().p2000_cap_wanted(999_999));
+}
+
 /// The crossband repeater refuses to start with both sides on one chip, and says why (XB-2).
 #[test]
 fn crossband_refuses_one_chip() {

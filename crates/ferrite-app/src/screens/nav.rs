@@ -68,6 +68,8 @@ pub enum Dest {
     ZoneEdit,
     /// A13: SAME location codes (MENU 0 4 5 2).
     LocationCodes,
+    /// A13b: the user's P2000 capcodes (MENU 0 4 5 5).
+    Capcodes,
     /// A16b: APRS auto reply (MENU 0 5 9 9, APRS-57).
     AutoReply,
     /// A16c: SmartBeaconing's preset and values (MENU 0 5 6 6, APRS-24.2).
@@ -236,6 +238,7 @@ impl Dest {
             RangePreset => ("Range preset", "14", "A11"),
             ZoneEdit => ("Zone editor", "10", "A12"),
             LocationCodes => ("Location codes", "23", "A13"),
+            Capcodes => ("P2000 capcodes", "27", "A13b"),
             AutoReply => ("Auto reply", "25", "A16b"),
             SmartBeacon => ("Smart beacon", "25", "A16c"),
             DtmfDialer => ("DTMF dialer", "17", "A14"),
@@ -338,7 +341,7 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 75] = {
+pub const ALL: [Dest; 76] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
@@ -348,13 +351,13 @@ pub const ALL: [Dest; 75] = {
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
         Advanced, Group(5), Sub(9, 1), Status, About, Calibration, KeyTest, AdvSquelch, SsbConfirm, SsbPatch,
         LinkStatus, WriteProgress, PowerOff, EmptyBattery, Mailbox,
-        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, Jl1,
+        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, Jl1, Capcodes,
     ]
 };
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 64] = [
+pub const MENU0: [(&[u8], Dest); 65] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -379,6 +382,7 @@ pub const MENU0: [(&[u8], Dest); 64] = [
     (&[4, 6], Dest::Sub(4, 6)),
     (&[4, 7], Dest::Sub(4, 7)), // JL1 decoder
     (&[4, 6, 2], Dest::LocationCodes),
+    (&[4, 5, 5], Dest::Capcodes), // the user's P2000 capcodes
     (&[5, 9, 9], Dest::AutoReply),
     (&[5, 6, 6], Dest::SmartBeacon), // APRS-24.2
     (&[5, 1], Dest::AprsHeard),
@@ -507,6 +511,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::KeyTest => Screen::KeyTest(super::keytest::KeyTest::new()),
         Dest::PositionEntry => Screen::PosEntry(super::posentry::PosEntry::new()),
         Dest::LocationCodes => Screen::SameCodes(super::samecodes::SameCodes::new()),
+        Dest::Capcodes => Screen::SameCodes(super::samecodes::SameCodes::capcodes()),
         Dest::AutoReply => Screen::AutoReply(super::autoreply::AutoReply::new()),
         Dest::SmartBeacon => Screen::SmartBeacon(super::smartbeacon::SmartBeacon { row: 0 }),
         Dest::DtmfDialer => Screen::Dtmf(super::dtmf::DtmfPad::dialer()),
