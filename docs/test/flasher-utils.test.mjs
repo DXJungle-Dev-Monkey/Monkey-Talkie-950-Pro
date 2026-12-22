@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { editionOf, isJl1EditionRelease, isStableMonkeyRelease, validateReleaseMetadata } from "../flasher-utils.mjs";
+import { editionOf, isJl1EditionRelease, isStableMonkeyRelease, MAX_LOCAL_FFW_BYTES, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "../flasher-utils.mjs";
 
 const release = { draft: false, prerelease: false, tag_name: "monkey-v1.2.3" };
 const meta = { format: "dxjungle-monkey-talkie-release-1", monkey_talkie_version: "1.2.3", ferrite_base_version: "0.9.10", firmware: { file: "MonkeyTalkie950Pro-v1.2.3-Ferrite-v0.9.10.ffw", sha256: "a".repeat(64), signed: false } };
@@ -41,4 +41,22 @@ test("JL1 metadata must name the jl1 edition and stable-test channel", () => {
   assert.throws(() => validateReleaseMetadata(jl1Release, { ...jl1Meta, channel: "stable" }, jl1Asset));
   assert.throws(() => validateReleaseMetadata(jl1Release, meta, jl1Asset));
   assert.throws(() => validateReleaseMetadata(release, jl1Meta, asset));
+});
+
+test("local .ffw picks must be a plausible .ffw file", () => {
+  assert.equal(validateLocalFfwFile("monkey-talkie-dev-0e6418f.ffw", 1234567), true);
+  assert.equal(validateLocalFfwFile("BUILD.FFW", 1), true);
+  assert.throws(() => validateLocalFfwFile("firmware.btf", 1234567));
+  assert.throws(() => validateLocalFfwFile("artifact.zip", 1234567));
+  assert.throws(() => validateLocalFfwFile("firmware.ffw", 0));
+  assert.throws(() => validateLocalFfwFile("firmware.ffw", MAX_LOCAL_FFW_BYTES + 1));
+  assert.throws(() => validateLocalFfwFile("", 10));
+});
+
+test("local .ffw summary must carry a version and layout", () => {
+  assert.equal(validateLocalFfwSummary({ version: "0.9.15", layout: 3 }), true);
+  assert.throws(() => validateLocalFfwSummary(null));
+  assert.throws(() => validateLocalFfwSummary({ version: "dev", layout: 3 }));
+  assert.throws(() => validateLocalFfwSummary({ version: "0.9.15" }));
+  assert.throws(() => validateLocalFfwSummary({ version: "0.9.15", layout: -1 }));
 });

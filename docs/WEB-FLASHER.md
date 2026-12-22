@@ -1,8 +1,11 @@
 # DX Jungle Web Flasher and releases
 
-The web flasher offers two editions: the pinned, user-tested stable build
-(preselected) and, once published, the JL1 Edition stable test build. No
-other releases and no local .ffw uploads are available.
+The web flasher offers two catalogue editions: the pinned, user-tested stable
+build (preselected) and, once published, the JL1 Edition stable test build.
+It also accepts a local `.ffw` file (a development/test build from an Actions
+artifact) through the file picker in the Firmware panel; local builds are
+unsigned, are labelled as local test builds, and go through the same
+pinned-core validation as catalogue firmware before Flash is enabled.
 
 ## Pinned stable build
 
@@ -36,7 +39,7 @@ The browser preselects stable, labels the JL1 Edition "JL1 Edition (stable test)
 
 ## Development firmware
 
-Every branch push, pull request and manual dispatch builds an unsigned `.ffw` and `.btf` into a 30-day Actions artifact. The artifact includes the commit ID, both version numbers and SHA-256 sums. Development workflows never create tags or releases; the flasher does not read Actions artifacts except for the one pinned stable build above.
+Every branch push, pull request and manual dispatch builds an unsigned `.ffw` and `.btf` into a 30-day Actions artifact. The artifact includes the commit ID, both version numbers and SHA-256 sums. Development workflows never create tags or releases; the flasher does not read Actions artifacts except for the one pinned stable build above; download the artifact and pick its `.ffw` with the local-file picker to flash a development build.
 
 ## Stable release
 
