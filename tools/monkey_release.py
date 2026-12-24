@@ -18,7 +18,7 @@ SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 # prerelease so it never replaces the stable release.
 EDITIONS = {
     "stable": {"channel": "stable", "label": "Monkey Talkie", "tag_prefix": "monkey-v"},
-    "jl1": {"channel": "stable-test", "label": "JL1 Edition (stable test)", "tag_prefix": "monkey-jl1-v"},
+    "jl1": {"channel": "stable-test", "label": "JL1 Chat Edition (stable test)", "tag_prefix": "monkey-jl1-v"},
 }
 
 

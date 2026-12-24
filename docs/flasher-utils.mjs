@@ -3,11 +3,11 @@ export const JL1_RELEASE_TAG = /^monkey-jl1-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9
 export const METADATA_FORMAT = "dxjungle-monkey-talkie-release-1";
 
 // Firmware editions the flasher offers. Stable is the official latest
-// release; the JL1 Edition is a stable test build published as a prerelease,
+// release; the JL1 Chat Edition is a stable test build published as a prerelease,
 // so it never replaces stable. Both are unofficial Ferrite-based builds.
 export const EDITIONS = {
   stable: { channel: "stable", label: "Stable", tag: RELEASE_TAG, prerelease: false },
-  jl1: { channel: "stable-test", label: "JL1 Edition (stable test)", tag: JL1_RELEASE_TAG, prerelease: true },
+  jl1: { channel: "stable-test", label: "JL1 Chat Edition (stable test)", tag: JL1_RELEASE_TAG, prerelease: true },
 };
 
 export function isStableMonkeyRelease(release) {

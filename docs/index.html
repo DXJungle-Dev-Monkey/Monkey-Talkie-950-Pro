@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101810">
   <title>DX Jungle | Monkey Talkie 950 Pro Web Flasher</title>
   <link rel="stylesheet" href="./flasher.css">
-  <script type="module" src="./flasher.js?v=local-ffw-20261222"></script>
+  <script type="module" src="./flasher.js?v=jl1-chat-edition-20261224"></script>
 </head>
 <body>
   <main>
@@ -23,7 +23,7 @@
     </section>
 
     <section class="panel" aria-labelledby="firmware-title">
-      <div class="panel-heading"><div><p class="eyebrow">Geteste build &amp; JL1 Edition</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
+      <div class="panel-heading"><div><p class="eyebrow">Geteste build &amp; JL1 Chat Edition</p><h2 id="firmware-title">Firmware</h2></div><span id="release-state" class="pill">Checking releases…</span></div>
       <label for="release-select">Beschikbare firmware-edities</label>
       <select id="release-select" disabled><option>Loading…</option></select>
       <div class="version-grid">
@@ -34,17 +34,24 @@
       </div>
       <details><summary>Release notes</summary><div id="release-notes" class="release-notes muted">Choose a release to view its notes.</div></details>
       <p id="edition-note" class="muted small"></p>
-      <p id="firmware-message" class="status" aria-live="polite">De op de radio geteste Monkey Talkie 1.0.5 / Ferrite 0.9.15-build is de vastgepinde stable; de JL1 Edition (stable test) verschijnt hier zodra die is gepubliceerd.</p>
+      <p id="firmware-message" class="status" aria-live="polite">De op de radio geteste Monkey Talkie 1.0.5 / Ferrite 0.9.15-build is de vastgepinde stable; de JL1 Chat Edition (stable test) verschijnt hier zodra die is gepubliceerd.</p>
       <div class="row"><button id="refresh-releases" class="button secondary" type="button">Controleer build opnieuw</button></div>
       <p class="muted small">De getoonde SHA-256 wordt vóór het flashen gecontroleerd.</p>
       <hr>
       <label for="local-ffw">Lokale testbuild (.ffw)</label>
-      <p class="muted small">Voor development-builds uit een GitHub Actions-artifact. Let op: dit is een lokale, unsigned testbuild — geen geteste stable of JL1 Edition. Het bestand wordt in je browser gecontroleerd (FFW-manifest, interne SHA-256-hashes, radio-model/layout en beschermde SPI-ranges); bootloader, kalibratie en update-area worden nooit geschreven. Kies hierboven een catalogue-editie om weer terug te gaan.</p>
+      <p class="muted small">Voor development-builds uit een GitHub Actions-artifact. Let op: dit is een lokale, unsigned testbuild — geen geteste stable of JL1 Chat Edition. Het bestand wordt in je browser gecontroleerd (FFW-manifest, interne SHA-256-hashes, radio-model/layout en beschermde SPI-ranges); bootloader, kalibratie en update-area worden nooit geschreven. Kies hierboven een catalogue-editie om weer terug te gaan.</p>
       <div class="row">
         <label class="button secondary file-button">Kies lokaal .ffw-bestand<input id="local-ffw" type="file" accept=".ffw"></label>
         <span id="local-ffw-name" class="muted small">Geen lokaal bestand gekozen.</span>
       </div>
 </section>
+
+    <section class="panel" aria-labelledby="jl1chat-title">
+      <p class="eyebrow">Android app · DX Jungle</p><h2 id="jl1chat-title">JL1 Chat app</h2>
+      <p>De JL1 Chat Edition-firmware werkt samen met de <strong>JL1 Chat</strong> Android-app: verbind via Bluetooth en stuur gerichte berichten, CQ, Quick Send-templates en beacons vanaf je telefoon, terwijl callsign, grid en GPS in de porto blijven. Ontvangen JL1-berichten verschijnen direct in de app, met een groen vinkje als de ACK binnen is.</p>
+      <p><a class="button primary" href="https://dxjungle-dev-monkey.github.io/JL1-Android/">Download de JL1 Chat app (APK) ↗</a></p>
+      <p class="muted small">By DX Jungle · <a href="https://dxjungle.nl/">dxjungle.nl</a></p>
+    </section>
 
     <section class="panel" aria-labelledby="radio-title">
       <div class="panel-heading"><div><p class="eyebrow">USB · Web Serial</p><h2 id="radio-title">Radio connection</h2></div><span id="connection-state" class="pill">Not connected</span></div>
@@ -60,7 +67,7 @@
       <div class="progress-wrap"><div id="progress-bar" role="progressbar" aria-label="Firmware update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span id="progress-text">Ready when a verified firmware and supported radio are selected.</span></div>
       <p id="flash-status" class="status" aria-live="polite">No firmware is being written.</p>
       <button id="flash-button" class="button primary flash" type="button" disabled aria-describedby="flash-status">Flash geselecteerde firmware</button>
-      <p class="muted small">Deze builds zijn unsigned. Catalogue-builds (vastgepinde stable en JL1 Edition) en lokale .ffw-testbuilds worden vóór het schrijven gecontroleerd: metadata/SHA-256 waar aanwezig en altijd de interne FFW-inhoud.</p>
+      <p class="muted small">Deze builds zijn unsigned. Catalogue-builds (vastgepinde stable en JL1 Chat Edition) en lokale .ffw-testbuilds worden vóór het schrijven gecontroleerd: metadata/SHA-256 waar aanwezig en altijd de interne FFW-inhoud.</p>
     </section>
 
     <section class="panel">
