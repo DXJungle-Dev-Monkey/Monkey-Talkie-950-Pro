@@ -60,7 +60,7 @@ function usableRelease(r) {
 
 const EDITION_NOTES = {
   stable: "Vastgepinde, op de radio geteste stable build.",
-  jl1: "JL1 Edition stable test build: JL1 background decoder on slot C (434.750 FM, speaker muted, raw audio), PTT menu with event log, free text, CQ and QRV voice. Unofficial Ferrite-based build, tested on hardware; the decoder keeps slot C busy while it is on.",
+  jl1: "JL1 Chat Edition (stable test): JL1 background decoder on slot C plus Bluetooth companion for the JL1 Chat Android app — send directed messages, CQ, Quick Send templates and beacons from your phone, identity/grid/GPS stay in the radio. Unofficial Ferrite-based build, tested on hardware.",
 };
 
 async function loadReleases() {
@@ -146,7 +146,7 @@ async function chooseRelease(key) {
     ui.notes.textContent = selectedRelease.body || "No release notes were provided.";
     ui.editionNote.textContent = EDITION_NOTES[selectedRelease.edition] || "";
     setStatus(ui.firmwareMessage, selectedRelease.edition === "jl1"
-      ? "JL1 Edition metadata verified. De FFW wordt opnieuw gecontroleerd vóór het schrijven."
+      ? "JL1 Chat Edition metadata verified. De FFW wordt opnieuw gecontroleerd vóór het schrijven."
       : "De vastgepinde testbuild is geverifieerd. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
     selectedFirmware = { source: "release", meta, asset: firmwareAsset, release: selectedRelease };
   } catch (e) {
