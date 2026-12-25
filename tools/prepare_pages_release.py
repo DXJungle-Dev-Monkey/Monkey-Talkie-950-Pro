@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Package the web flasher firmware for GitHub Pages.
 
-The stable edition is the one explicitly pinned, radio-tested build in
-release/webflash-testbuild.json, downloaded as an Actions artifact by the
-Pages workflow and verified against the pin before packaging. The JL1
-Edition stable test build, when published, is packaged alongside it: it is a
-published prerelease tagged monkey-jl1-vMAJOR.MINOR.PATCH, verified against
-GitHub's SHA-256 asset digests and its release metadata. A prerelease never
-becomes /releases/latest, so the JL1 Edition never replaces stable. When no
-JL1 Edition prerelease is published yet, only the pinned build is packaged.
+The catalogue offers exactly one build: the newest published JL1 Chat
+Edition prerelease (tagged monkey-jl1-vMAJOR.MINOR.PATCH, edition jl1,
+channel stable-test), verified against GitHub's SHA-256 asset digests and
+its release metadata. It is the preselected (and only) choice in the web
+flasher. The old pinned stable build (v1.0.5) was removed from the flasher
+choice on 25 December 2026 as strongly outdated; its GitHub release itself
+is untouched. When no JL1 Chat Edition prerelease is published, packaging
+fails closed instead of offering anything else.
 """
 
 import hashlib
@@ -22,18 +22,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "releases"
-PIN_PATH = ROOT / "release" / "webflash-testbuild.json"
 API = "https://api.github.com/repos/DXJungle-Dev-Monkey/Monkey-Talkie-950-Pro/releases"
 FORMAT = "dxjungle-monkey-talkie-release-1"
 
 EDITIONS = {
-    "stable": {
-        "tag": re.compile(r"^monkey-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$"),
-        "prerelease": False,
-        "channel": "stable",
-        "firmware_prefix": "MonkeyTalkie950Pro-v",
-        "dir": "",
-    },
     "jl1": {
         "tag": re.compile(r"^monkey-jl1-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$"),
         "prerelease": True,
@@ -96,9 +88,9 @@ def package(release, edition):
     metadata = json.loads(metadata_bytes)
     if metadata.get("format") != FORMAT or metadata.get("monkey_talkie_version") != version:
         raise SystemExit("Release metadata format or Monkey Talkie version does not match the release tag.")
-    # Metadata written before editions existed has no edition fields; that is
-    # the stable edition. Anything else must name this edition and channel.
-    if metadata.get("edition", "stable") != edition or metadata.get("channel", "stable") != spec["channel"]:
+    # The metadata must name this edition and channel exactly; legacy
+    # metadata without edition fields (the retired stable build) is refused.
+    if metadata.get("edition") != edition or metadata.get("channel") != spec["channel"]:
         raise SystemExit("Release metadata edition/channel does not match the release tag.")
     if metadata.get("firmware", {}).get("file") != firmware_asset["name"]:
         raise SystemExit("Release firmware filename does not match its metadata.")
@@ -130,7 +122,7 @@ def package(release, edition):
 
 
 def newest_jl1_release(releases):
-    """The highest-version published JL1 Edition prerelease, or None."""
+    """The highest-version published JL1 Chat Edition prerelease, or None."""
     candidates = []
     for release in releases:
         version = check_release(release, "jl1")
@@ -139,77 +131,13 @@ def newest_jl1_release(releases):
     return max(candidates, key=lambda item: item[0])[1] if candidates else None
 
 
-def package_pinned(artifact_dir):
-    """Verify the pinned tested build against release/webflash-testbuild.json
-    and write it as the stable edition. Returns its catalogue entry."""
-    pin = json.loads(PIN_PATH.read_text(encoding="utf-8"))
-    metadata_path = artifact_dir / "development-metadata.json"
-    sums_path = artifact_dir / "SHA256SUMS"
-    firmware_path = artifact_dir / pin["firmware_file"]
-    for path in (metadata_path, sums_path, firmware_path):
-        if not path.is_file():
-            raise SystemExit(f"Pinned artifact is missing {path.name}.")
-
-    metadata_bytes = metadata_path.read_bytes()
-    metadata = json.loads(metadata_bytes)
-    firmware_bytes = firmware_path.read_bytes()
-    actual_digest = sha256(firmware_bytes)
-    expected_digest = pin["firmware_sha256"].lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", expected_digest) or actual_digest != expected_digest:
-        raise SystemExit("Pinned FFW SHA-256 does not match the reviewed pin.")
-    if metadata.get("format") != FORMAT:
-        raise SystemExit("Pinned artifact metadata has an unsupported format.")
-    if metadata.get("commit") != pin["commit"]:
-        raise SystemExit("Pinned artifact commit does not match the reviewed pin.")
-    if metadata.get("monkey_talkie_version") != pin["monkey_talkie_version"]:
-        raise SystemExit("Pinned artifact Monkey Talkie version does not match the reviewed pin.")
-    if metadata.get("ferrite_base_version") != pin["ferrite_base_version"]:
-        raise SystemExit("Pinned artifact Ferrite version does not match the reviewed pin.")
-    if metadata.get("firmware", {}).get("file") != pin["firmware_file"]:
-        raise SystemExit("Pinned artifact filename does not match its metadata.")
-    if metadata.get("firmware", {}).get("sha256", "").lower() != actual_digest:
-        raise SystemExit("Pinned FFW SHA-256 does not match its build metadata.")
-
-    sums = sums_path.read_text(encoding="utf-8")
-    if not re.search(rf"^{actual_digest}  {re.escape(pin['firmware_file'])}$", sums, re.MULTILINE):
-        raise SystemExit("Pinned FFW SHA-256 does not match SHA256SUMS.")
-
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / pin["firmware_file"]).write_bytes(firmware_bytes)
-    (OUT / "release-metadata.json").write_bytes(metadata_bytes)
-
-    tag = f"monkey-v{pin['monkey_talkie_version']}"
-    release = {
-        "name": f"Monkey Talkie v{pin['monkey_talkie_version']} — getest",
-        "tag_name": tag,
-        "draft": False,
-        "prerelease": False,
-        "published_at": metadata.get("release_date_utc"),
-        "body": "Vastgepinde stable build. Deze exacte, unsigned build is op de radio getest. SHA-256 en FFW-inhoud worden vóór het flashen gecontroleerd.",
-        "assets": [
-            {"name": "release-metadata.json"},
-            {"name": pin["firmware_file"], "digest": f"sha256:{actual_digest}"},
-        ],
-    }
-    print(f"Packaged pinned {tag} from Actions run {pin['run_id']}; FFW SHA-256 {actual_digest}")
-    return {
-        "edition": "stable",
-        "channel": "stable",
-        "release": release,
-        "metadata_url": "./releases/release-metadata.json",
-        "firmware": {
-            "name": pin["firmware_file"],
-            "digest": f"sha256:{actual_digest}",
-            "url": f"./releases/{pin['firmware_file']}",
-        },
-        "metadata_sha256": sha256(metadata_bytes),
-    }
-
-
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("Pass the directory containing the downloaded Actions artifact.")
-    artifact_dir = Path(sys.argv[1]).resolve()
+    if len(sys.argv) != 1:
+        raise SystemExit("No arguments: the catalogue is the newest JL1 Chat Edition prerelease only.")
+
+    jl1 = newest_jl1_release(json.loads(get_bytes(f"{API}?per_page=100")))
+    if not jl1:
+        raise SystemExit("No published JL1 Chat Edition prerelease found; refusing to package a catalogue without it.")
 
     if OUT.exists():
         for item in OUT.iterdir():
@@ -219,16 +147,11 @@ def main():
                 item.unlink()
     OUT.mkdir(parents=True, exist_ok=True)
 
-    editions = [package_pinned(artifact_dir)]
-
-    jl1 = newest_jl1_release(json.loads(get_bytes(f"{API}?per_page=100")))
-    if jl1:
-        editions.append(package(jl1, "jl1"))
-    else:
-        print("No JL1 Edition prerelease published yet; packaging the pinned build only.")
+    editions = [package(jl1, "jl1")]
 
     # Top-level fields keep the original single-release catalogue shape for
-    # older cached flasher pages; "editions" is the full list, stable first.
+    # older cached flasher pages; "editions" holds the one JL1 Chat Edition
+    # entry, which the flasher preselects.
     catalogue = dict(editions[0])
     catalogue["editions"] = editions
     (OUT / "latest.json").write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
