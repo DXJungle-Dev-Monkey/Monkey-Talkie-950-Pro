@@ -1,25 +1,20 @@
-export const RELEASE_TAG = /^monkey-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const JL1_RELEASE_TAG = /^monkey-jl1-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const METADATA_FORMAT = "dxjungle-monkey-talkie-release-1";
 
-// Firmware editions the flasher offers. Stable is the official latest
-// release; the JL1 Chat Edition is a stable test build published as a prerelease,
-// so it never replaces stable. Both are unofficial Ferrite-based builds.
+// The one firmware edition the flasher offers: the JL1 Chat Edition stable
+// test build, published as a prerelease and preselected in the catalogue.
+// The old pinned stable build (v1.0.5) was removed from the flasher choice
+// on 25 December 2026 as strongly outdated; its GitHub release is untouched.
+// Unofficial Ferrite-based build. By DX Jungle — https://dxjungle.nl
 export const EDITIONS = {
-  stable: { channel: "stable", label: "Stable", tag: RELEASE_TAG, prerelease: false },
   jl1: { channel: "stable-test", label: "JL1 Chat Edition (stable test)", tag: JL1_RELEASE_TAG, prerelease: true },
 };
-
-export function isStableMonkeyRelease(release) {
-  return !!release && release.draft === false && release.prerelease === false && RELEASE_TAG.test(release.tag_name || "");
-}
 
 export function isJl1EditionRelease(release) {
   return !!release && release.draft === false && release.prerelease === true && JL1_RELEASE_TAG.test(release.tag_name || "");
 }
 
 export function editionOf(release) {
-  if (isStableMonkeyRelease(release)) return "stable";
   if (isJl1EditionRelease(release)) return "jl1";
   return null;
 }
@@ -30,9 +25,9 @@ export function validateReleaseMetadata(release, meta, firmwareAsset) {
   const spec = EDITIONS[edition];
   const tag = release.tag_name.match(spec.tag);
   if (!meta || meta.format !== METADATA_FORMAT) throw new Error("Release metadata is missing or has an unknown format.");
-  // Metadata written before editions existed has no edition fields; that is
-  // the stable edition. Anything else must name this edition and channel.
-  if ((meta.edition || "stable") !== edition || (meta.channel || "stable") !== spec.channel) {
+  // The metadata must name the jl1 edition and stable-test channel exactly;
+  // legacy metadata without edition fields (the retired stable build) fails.
+  if (meta.edition !== edition || meta.channel !== spec.channel) {
     throw new Error("The release tag and firmware edition do not match.");
   }
   if (meta.monkey_talkie_version !== `${tag[1]}.${tag[2]}.${tag[3]}`) throw new Error("The release tag and Monkey Talkie version do not match.");
@@ -42,24 +37,6 @@ export function validateReleaseMetadata(release, meta, firmwareAsset) {
   const apiDigest = (firmwareAsset.digest || "").replace(/^sha256:/i, "").toLowerCase();
   if (apiDigest && apiDigest !== meta.firmware.sha256.toLowerCase()) throw new Error("GitHub's asset digest and release metadata disagree.");
   return true;
-}
-
-// Chip layout 255 is LAYOUT_MOVING (ferrite-core layout.rs): a raw write or
-// an interrupted SPI-parts install left the data half-moved. When the
-// running firmware and the FFW already agree on the layout, reflashing the
-// same FFW (MCU plus SPI parts with read-back CRC) is the recovery, not a
-// migration. Any real layout disagreement stays blocked for Ferrite Console.
-export const LAYOUT_MOVING = 255;
-
-export function layoutDecision(layouts, ffwLayout) {
-  const chip = layouts?.chip;
-  const firmware = layouts?.firmware;
-  if (!Number.isInteger(chip) || !Number.isInteger(firmware) || !Number.isInteger(ffwLayout)) {
-    return { action: "blocked", chip, firmware, ffwLayout };
-  }
-  if (chip === ffwLayout && firmware === ffwLayout) return { action: "ok", chip, firmware, ffwLayout };
-  if (chip === LAYOUT_MOVING && firmware === ffwLayout) return { action: "recovery", chip, firmware, ffwLayout };
-  return { action: "blocked", chip, firmware, ffwLayout };
 }
 
 export async function sha256Hex(bytes, subtle = globalThis.crypto?.subtle) {

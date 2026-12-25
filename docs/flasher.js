@@ -1,5 +1,5 @@
 import init, * as core from "./vendor/ferrite-core/core.js";
-import { EDITIONS, editionOf, layoutDecision, sha256Hex, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
+import { EDITIONS, editionOf, sha256Hex, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
@@ -59,8 +59,7 @@ function usableRelease(r) {
 }
 
 const EDITION_NOTES = {
-  stable: "Vastgepinde, op de radio geteste stable build.",
-  jl1: "JL1 Chat Edition (stable test): JL1 background decoder on slot C plus Bluetooth companion for the JL1 Chat Android app — send directed messages, CQ, Quick Send templates and beacons from your phone, identity/grid/GPS stay in the radio. Unofficial Ferrite-based build, tested on hardware.",
+  jl1: "JL1 Chat Edition (stable test): JL1 background decoder on slot C plus Bluetooth companion for the JL1 Chat Android app — send directed messages, CQ, Quick Send templates and beacons from your phone, identity/grid/GPS stay in the radio. Unofficial Ferrite-based build by DX Jungle (dxjungle.nl), tested on hardware.",
 };
 
 async function loadReleases() {
@@ -68,8 +67,8 @@ async function loadReleases() {
   ui.releaseSelect.disabled = true;
   try {
     // GitHub release downloads lack reliable CORS headers. Pages packages the
-    // pinned tested stable build (and the JL1 Edition stable test prerelease,
-    // when published) at build time and serves them from this origin.
+    // newest JL1 Chat Edition stable test prerelease at build time and serves
+    // it from this origin; it is the only catalogue choice.
     const catalog = await jsonResponse("./releases/latest.json");
     const entries = Array.isArray(catalog?.editions) && catalog.editions.length ? catalog.editions
       : Array.isArray(catalog?.releases) ? catalog.releases : [catalog];
@@ -94,15 +93,15 @@ async function loadReleases() {
       rows.push({ ...release, edition: editionOf(release), metadata: meta, firmware: firmwareAsset });
     }
     if (!rows.length) throw new Error("No verified Monkey Talkie release is available.");
-    // Exactly one pinned stable build; at most one JL1 Edition beside it.
+    // Exactly one catalogue build: the JL1 Chat Edition.
     for (const edition of Object.keys(EDITIONS)) {
       if (rows.filter((r) => r.edition === edition).length > 1) {
         throw new Error(`The web flasher catalogue contains more than one ${edition} build.`);
       }
     }
-    if (!rows.some((r) => r.edition === "stable")) throw new Error("The pinned stable build is missing from the catalogue.");
-    // Stable first and preselected; the JL1 Edition keeps catalogue order after it.
-    rows.sort((a, b) => (a.edition === "stable" ? 0 : 1) - (b.edition === "stable" ? 0 : 1));
+    if (!rows.some((r) => r.edition === "jl1")) throw new Error("The JL1 Chat Edition build is missing from the catalogue.");
+    // The JL1 Chat Edition is preselected.
+    rows.sort((a, b) => (a.edition === "jl1" ? 0 : 1) - (b.edition === "jl1" ? 0 : 1));
     releaseRows = rows.map((r) => ({ ...r, key: `${r.edition}:${r.tag_name}` }));
     ui.releaseSelect.replaceChildren();
     releaseRows.forEach((r) => {
@@ -145,9 +144,7 @@ async function chooseRelease(key) {
     ui.sha.textContent = meta.firmware.sha256;
     ui.notes.textContent = selectedRelease.body || "No release notes were provided.";
     ui.editionNote.textContent = EDITION_NOTES[selectedRelease.edition] || "";
-    setStatus(ui.firmwareMessage, selectedRelease.edition === "jl1"
-      ? "JL1 Chat Edition metadata verified. De FFW wordt opnieuw gecontroleerd vóór het schrijven."
-      : "De vastgepinde testbuild is geverifieerd. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
+    setStatus(ui.firmwareMessage, "JL1 Chat Edition metadata verified. De FFW wordt opnieuw gecontroleerd vóór het schrijven.", "ok");
     selectedFirmware = { source: "release", meta, asset: firmwareAsset, release: selectedRelease };
   } catch (e) {
     ui.monkey.textContent = ui.ferrite.textContent = ui.date.textContent = ui.sha.textContent = "—";
@@ -558,17 +555,8 @@ async function flashSelectedLocked() {
     if (versionCompare(fw.summary.version, current) < 0) {
       if (!confirm(`This is a downgrade from Ferrite ${radio.firmware} to ${fw.summary.version}. Continue only if you intend to downgrade.`)) return;
     }
-    const layout = layoutDecision(radio.layouts, fw.summary.layout);
-    if (layout.action === "blocked") {
+    if (!radio.layouts || radio.layouts.chip !== fw.summary.layout || radio.layouts.firmware !== fw.summary.layout) {
       throw new Error(`The radio data layout (${radio.layouts ? `${radio.layouts.chip}/${radio.layouts.firmware}` : "unknown"}) does not match the FFW layout ${fw.summary.layout}. Use Ferrite Console for a layout migration.`);
-    }
-    if (layout.action === "recovery") {
-      // Chip layout 255: an earlier update was interrupted while writing
-      // the SPI parts. Firmware and FFW already agree, so reinstalling
-      // this FFW (MCU plus SPI parts with read-back CRC) finishes it.
-      // Settings and calibration stay outside the write plan.
-      if (!confirm(`Recovery: an earlier update was interrupted (radio layout 255/${layout.firmware}). Reinstalling this firmware rewrites the firmware and its SPI data files to finish that update. Your settings and calibration are not written. Keep the radio powered and connected. Continue?`)) return;
-      setStatus(ui.flashStatus, "Recovery mode: finishing the interrupted update by reinstalling this firmware and its SPI data files…");
     }
     const info = await radioLink.request(P.msg.INFO);
     if (!info.length) throw new Error("Radio identification was lost. Reconnect before writing.");
@@ -600,21 +588,14 @@ async function flashSelectedLocked() {
     update.free();
     setStatus(ui.flashStatus, "Firmware image written. Waiting for the radio to restart…");
     let active = await reconnectAfterMcu(radio.transport);
-    const afterMcu = layoutDecision(active.found.hello.layouts, fw.summary.layout);
-    if (afterMcu.action === "blocked") {
+    if (active.found.hello.layouts && active.found.hello.layouts.firmware !== active.found.hello.layouts.chip) {
       active.link.close();
       throw new Error("The firmware needs a data-layout migration. Stop here and open Ferrite Console to finish the update safely.");
     }
-    setStatus(ui.flashStatus, afterMcu.action === "recovery"
-      ? "Firmware restarted in recovery state (layout 255). Writing and checking the validated SPI data files to finish the update…"
-      : "Firmware restarted. Writing and checking the validated SPI data files…");
+    setStatus(ui.flashStatus, "Firmware restarted. Writing and checking the validated SPI data files…");
     if (partCount) {
       active = await writeParts(radio.transport, active.link, fw.ffw, blocks, blocks + partCount);
     } else active.link.close();
-    if (partCount && layoutDecision(active.found.hello.layouts, fw.summary.layout).action !== "ok") {
-      active.link.close();
-      throw new Error("The SPI data files were written but the radio still reports an unfinished layout. Leave it powered and reinstall the same firmware file to finish the recovery.");
-    }
     radio.link = active.link;
     radio.firmware = active.found.info.firmware;
     radio.build = active.found.info.build?.name || "";
