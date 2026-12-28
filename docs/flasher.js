@@ -1,5 +1,5 @@
 import init, * as core from "./vendor/ferrite-core/core.js";
-import { EDITIONS, editionOf, sha256Hex, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
+import { catalogueOptionLabel, editionOf, preselectedRow, sha256Hex, sortCatalogueRows, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "./flasher-utils.mjs";
 
 const OWNER = "DXJungle-Dev-Monkey";
 const REPO = "Monkey-Talkie-950-Pro";
@@ -67,8 +67,9 @@ async function loadReleases() {
   ui.releaseSelect.disabled = true;
   try {
     // GitHub release downloads lack reliable CORS headers. Pages packages the
-    // newest JL1 Chat Edition stable test prerelease at build time and serves
-    // it from this origin; it is the only catalogue choice.
+    // pinned JL1 Chat Edition stable test prereleases at build time and
+    // serves them from this origin; the entry marked default (v1.0.19) is
+    // preselected and older pinned versions are explicit extra choices.
     const catalog = await jsonResponse("./releases/latest.json");
     const entries = Array.isArray(catalog?.editions) && catalog.editions.length ? catalog.editions
       : Array.isArray(catalog?.releases) ? catalog.releases : [catalog];
@@ -90,31 +91,31 @@ async function loadReleases() {
       }
       const meta = JSON.parse(new TextDecoder().decode(metadataBytes));
       validateReleaseMetadata(release, meta, { name: firmwareAsset.name, digest: firmwareAsset.digest });
-      rows.push({ ...release, edition: editionOf(release), metadata: meta, firmware: firmwareAsset });
+      rows.push({ ...release, edition: editionOf(release), metadata: meta, firmware: firmwareAsset,
+        label: entry?.label || null, default: entry?.default === true });
     }
     if (!rows.length) throw new Error("No verified Monkey Talkie release is available.");
-    // Exactly one catalogue build: the JL1 Chat Edition.
-    for (const edition of Object.keys(EDITIONS)) {
-      if (rows.filter((r) => r.edition === edition).length > 1) {
-        throw new Error(`The web flasher catalogue contains more than one ${edition} build.`);
-      }
+    // Several pinned JL1 versions may be offered, but never the same
+    // release twice and never more than one default.
+    if (new Set(rows.map((r) => r.tag_name)).size !== rows.length) {
+      throw new Error("The web flasher catalogue contains a duplicate build.");
+    }
+    if (rows.filter((r) => r.default).length > 1) {
+      throw new Error("The web flasher catalogue marks more than one default build.");
     }
     if (!rows.some((r) => r.edition === "jl1")) throw new Error("The JL1 Chat Edition build is missing from the catalogue.");
-    // The JL1 Chat Edition is preselected.
-    rows.sort((a, b) => (a.edition === "jl1" ? 0 : 1) - (b.edition === "jl1" ? 0 : 1));
-    releaseRows = rows.map((r) => ({ ...r, key: `${r.edition}:${r.tag_name}` }));
+    // The default sorts first and is preselected; the rest newest-first.
+    releaseRows = sortCatalogueRows(rows).map((r) => ({ ...r, key: `${r.edition}:${r.tag_name}` }));
     ui.releaseSelect.replaceChildren();
     releaseRows.forEach((r) => {
       const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "—";
-      const label = r.edition === "jl1"
-        ? `${EDITIONS.jl1.label} · Monkey Talkie v${r.metadata.monkey_talkie_version} · ${date}`
-        : `${r.name || r.tag_name} · ${date}`;
-      ui.releaseSelect.add(new Option(label, r.key));
+      ui.releaseSelect.add(new Option(`${catalogueOptionLabel(r)} · ${date}`, r.key));
     });
-    ui.releaseSelect.value = releaseRows[0].key;
+    const preselected = preselectedRow(releaseRows);
+    ui.releaseSelect.value = preselected.key;
     ui.releaseSelect.disabled = releaseRows.length < 2;
     pill(ui.releaseState, releaseRows.length > 1 ? "Tested builds ready" : "Tested build ready", "ok");
-    await chooseRelease(releaseRows[0].key);
+    await chooseRelease(preselected.key);
   } catch (e) {
     ui.releaseSelect.replaceChildren(new Option("Release lookup unavailable", ""));
     pill(ui.releaseState, "Offline / unavailable", "error");

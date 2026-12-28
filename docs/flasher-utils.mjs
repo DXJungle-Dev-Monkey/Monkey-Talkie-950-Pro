@@ -1,8 +1,9 @@
 export const JL1_RELEASE_TAG = /^monkey-jl1-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const METADATA_FORMAT = "dxjungle-monkey-talkie-release-1";
 
-// The one firmware edition the flasher offers: the JL1 Chat Edition stable
-// test build, published as a prerelease and preselected in the catalogue.
+// The firmware edition the flasher offers: JL1 Chat Edition stable test
+// builds, published as prereleases. The catalogue pins which versions are
+// offered and marks exactly one as the preselected default.
 // The old pinned stable build (v1.0.5) was removed from the flasher choice
 // on 25 December 2026 as strongly outdated; its GitHub release is untouched.
 // Unofficial Ferrite-based build. By DX Jungle — https://dxjungle.nl
@@ -17,6 +18,33 @@ export function isJl1EditionRelease(release) {
 export function editionOf(release) {
   if (isJl1EditionRelease(release)) return "jl1";
   return null;
+}
+
+export function compareVersions(a, b) {
+  const left = String(a).replace(/^v/i, "").split(".").map(Number);
+  const right = String(b).replace(/^v/i, "").split(".").map(Number);
+  if (left.length !== 3 || right.length !== 3 || [...left, ...right].some((n) => !Number.isSafeInteger(n))) return 0;
+  for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
+  return 0;
+}
+
+// Catalogue rows carry the packager's label and default flag. The default
+// sorts first (and is preselected); the rest follow newest-first.
+export function catalogueOptionLabel(row) {
+  if (row.label) return row.label;
+  const version = row.metadata?.monkey_talkie_version;
+  if (version) return `${EDITIONS.jl1.label} · Monkey Talkie v${version}${row.default ? " (default)" : ""}`;
+  return row.name || row.tag_name;
+}
+
+export function sortCatalogueRows(rows) {
+  return [...rows].sort((a, b) =>
+    (b.default === true) - (a.default === true) ||
+    compareVersions(b.metadata?.monkey_talkie_version, a.metadata?.monkey_talkie_version));
+}
+
+export function preselectedRow(rows) {
+  return rows.find((row) => row.default === true) || rows[0] || null;
 }
 
 export function validateReleaseMetadata(release, meta, firmwareAsset) {

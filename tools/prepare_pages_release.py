@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Package the web flasher firmware for GitHub Pages.
 
-The catalogue offers exactly one build: the newest published JL1 Chat
-Edition prerelease (tagged monkey-jl1-vMAJOR.MINOR.PATCH, edition jl1,
-channel stable-test), verified against GitHub's SHA-256 asset digests and
-its release metadata. It is the preselected (and only) choice in the web
-flasher. The old pinned stable build (v1.0.5) was removed from the flasher
-choice on 25 December 2026 as strongly outdated; its GitHub release itself
-is untouched. When no JL1 Chat Edition prerelease is published, packaging
-fails closed instead of offering anything else.
+The catalogue offers the JL1 Chat Edition prereleases pinned in
+JL1_CATALOGUE below (tagged monkey-jl1-vMAJOR.MINOR.PATCH, edition jl1,
+channel stable-test), each verified against GitHub's SHA-256 asset digests
+and its release metadata. Exactly one pinned version is the default and is
+preselected in the web flasher; the others are explicit extra choices.
+Versions are added and the default is moved deliberately by editing
+JL1_CATALOGUE, never automatically when a new prerelease appears. A pinned
+non-default version that is not published yet is left out with a warning;
+a missing default fails closed. The old pinned stable build (v1.0.5) was
+removed from the flasher choice on 25 December 2026 as strongly outdated;
+its GitHub release itself is untouched.
 """
 
 import hashlib
@@ -34,6 +37,15 @@ EDITIONS = {
         "dir": "jl1",
     },
 }
+
+# The JL1 Chat Edition versions the flasher offers, in display order.
+# Exactly one entry is the default (preselected). Add a version here only
+# once its monkey-jl1-vX.Y.Z prerelease is published with verified assets,
+# and move "default" only as a deliberate decision.
+JL1_CATALOGUE = (
+    {"version": "1.0.19", "default": True, "label": "JL1 Chat Edition v1.0.19 (default, Ferrite 0.9.19)"},
+    {"version": "1.0.18", "default": False, "label": "JL1 Chat Edition v1.0.18 (previous)"},
+)
 
 
 def sha256(data):
@@ -67,7 +79,7 @@ def check_release(release, edition):
     return ".".join(match.groups())
 
 
-def package(release, edition):
+def package(release, edition, label=None, default=False):
     """Verify one edition release and write its FFW + metadata under docs/releases/.
 
     Returns the catalogue entry for the web flasher.
@@ -100,14 +112,19 @@ def package(release, edition):
     if firmware_digest != metadata["firmware"].get("sha256", "").lower():
         raise SystemExit("Firmware SHA-256 does not match the release metadata.")
 
-    out_dir = OUT / spec["dir"] if spec["dir"] else OUT
+    # One directory per version: two catalogue versions each ship a
+    # release-metadata.json, which would collide in a shared directory.
+    out_dir = OUT / spec["dir"] / f"v{version}"
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / firmware_asset["name"]).write_bytes(firmware_bytes)
     (out_dir / "release-metadata.json").write_bytes(metadata_bytes)
-    prefix = f"./releases/{spec['dir']}/" if spec["dir"] else "./releases/"
+    prefix = f"./releases/{spec['dir']}/v{version}/"
     print(f"Packaged {release['tag_name']} ({edition}) for Pages; FFW SHA-256 {firmware_digest}")
     return {
         "edition": edition,
+        "version": version,
+        "label": label,
+        "default": default,
         "channel": spec["channel"],
         "release": {
             "name": release.get("name"), "tag_name": release["tag_name"],
@@ -121,23 +138,42 @@ def package(release, edition):
     }
 
 
-def newest_jl1_release(releases):
-    """The highest-version published JL1 Chat Edition prerelease, or None."""
-    candidates = []
+def catalogue_releases(releases, catalogue=JL1_CATALOGUE):
+    """Pair each pinned catalogue entry with its published release.
+
+    Returns [(catalogue_entry, release)] in catalogue order. Unlisted
+    releases (including newer prereleases) are ignored. A pinned
+    non-default version that is not published yet is skipped with a
+    warning so the catalogue keeps working; a missing default, or a
+    catalogue without exactly one default, fails closed.
+    """
+    if sum(1 for item in catalogue if item.get("default")) != 1:
+        raise SystemExit("JL1_CATALOGUE must mark exactly one version as default.")
+    by_version = {}
     for release in releases:
         version = check_release(release, "jl1")
         if version:
-            candidates.append((tuple(int(part) for part in version.split(".")), release))
-    return max(candidates, key=lambda item: item[0])[1] if candidates else None
+            by_version[version] = release
+    selected = []
+    for item in catalogue:
+        release = by_version.get(item["version"])
+        if release is None:
+            if item["default"]:
+                raise SystemExit(
+                    f"Default JL1 Chat Edition v{item['version']} is not published; "
+                    "refusing to package a catalogue without it.")
+            print(f"JL1 Chat Edition v{item['version']} is not published yet; "
+                  "leaving it out of the catalogue.")
+            continue
+        selected.append((item, release))
+    return selected
 
 
 def main():
     if len(sys.argv) != 1:
-        raise SystemExit("No arguments: the catalogue is the newest JL1 Chat Edition prerelease only.")
+        raise SystemExit("No arguments: the catalogue is the JL1_CATALOGUE versions only.")
 
-    jl1 = newest_jl1_release(json.loads(get_bytes(f"{API}?per_page=100")))
-    if not jl1:
-        raise SystemExit("No published JL1 Chat Edition prerelease found; refusing to package a catalogue without it.")
+    selected = catalogue_releases(json.loads(get_bytes(f"{API}?per_page=100")))
 
     if OUT.exists():
         for item in OUT.iterdir():
@@ -147,13 +183,17 @@ def main():
                 item.unlink()
     OUT.mkdir(parents=True, exist_ok=True)
 
-    editions = [package(jl1, "jl1")]
+    editions = [package(release, "jl1", label=item["label"], default=item["default"])
+                for item, release in selected]
+    default = next(entry for entry in editions if entry["default"])
 
     # Top-level fields keep the original single-release catalogue shape for
-    # older cached flasher pages; "editions" holds the one JL1 Chat Edition
-    # entry, which the flasher preselects.
-    catalogue = dict(editions[0])
+    # older cached flasher pages and mirror the default entry, so a cached
+    # page keeps offering the default; "editions" holds every pinned
+    # version and the flasher preselects the one marked default.
+    catalogue = dict(default)
     catalogue["editions"] = editions
+    catalogue["default_tag"] = default["release"]["tag_name"]
     (OUT / "latest.json").write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
 
 

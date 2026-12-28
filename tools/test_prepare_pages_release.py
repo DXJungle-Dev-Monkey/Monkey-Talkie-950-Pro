@@ -2,12 +2,13 @@
 """Host tests for catalogue selection in the Pages packager:
 `python3 -m unittest tools/test_prepare_pages_release.py`.
 
-The catalogue offers exactly one build: the newest published
-monkey-jl1-vX.Y.Z prerelease (JL1 Chat Edition, edition jl1, channel
-stable-test), preselected in the flasher. The old pinned stable build
-(v1.0.5) is out of the choice; a stable monkey-vX.Y.Z release is never
-packaged. Packaging verifies digests and edition metadata and fails
-closed when no JL1 Chat Edition prerelease is published.
+The catalogue offers the JL1 Chat Edition prereleases pinned in
+JL1_CATALOGUE (edition jl1, channel stable-test): v1.0.19 preselected as
+default plus v1.0.18 as an extra choice. A pinned non-default version
+that is not published yet is left out; unlisted newer prereleases are
+ignored. The old pinned stable build (v1.0.5) is out of the choice; a
+stable monkey-vX.Y.Z release is never packaged. Packaging verifies
+digests and edition metadata and fails closed without the default.
 """
 import hashlib
 import json
@@ -35,12 +36,30 @@ class EditionSelection(unittest.TestCase):
         self.assertIsNone(pages.check_release(release("monkey-jl1-v1.0.14", True, draft=True), "jl1"))
         # The retired stable line is never a catalogue candidate.
         self.assertIsNone(pages.check_release(release("monkey-v1.0.5", False), "jl1"))
-        self.assertIsNone(pages.newest_jl1_release([release("monkey-v1.0.5", False)]))
 
-    def test_newest_jl1_wins(self):
-        releases = [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.13", True),
-                    release("monkey-jl1-v1.0.14", True), release("monkey-jl1-v1.0.15", True, draft=True)]
-        self.assertEqual(pages.newest_jl1_release(releases)["tag_name"], "monkey-jl1-v1.0.14")
+    def test_catalogue_pins_v1019_default_and_v1018_choice(self):
+        self.assertEqual([(item["version"], item["default"]) for item in pages.JL1_CATALOGUE],
+                         [("1.0.19", True), ("1.0.18", False)])
+        releases = [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.17", True),
+                    release("monkey-jl1-v1.0.19", True), release("monkey-jl1-v1.0.18", True),
+                    release("monkey-jl1-v1.0.20", True)]
+        selected = pages.catalogue_releases(releases)
+        # Catalogue order, default first; older and unlisted newer ignored.
+        self.assertEqual([(item["version"], rel["tag_name"]) for item, rel in selected],
+                         [("1.0.19", "monkey-jl1-v1.0.19"), ("1.0.18", "monkey-jl1-v1.0.18")])
+
+    def test_missing_v1018_is_skipped_not_fatal(self):
+        for releases in ([release("monkey-jl1-v1.0.19", True)],
+                         [release("monkey-jl1-v1.0.19", True),
+                          release("monkey-jl1-v1.0.18", True, draft=True)]):
+            selected = pages.catalogue_releases(releases)
+            self.assertEqual([item["version"] for item, _ in selected], ["1.0.19"])
+
+    def test_missing_default_fails_closed(self):
+        with self.assertRaises(SystemExit):
+            pages.catalogue_releases([release("monkey-jl1-v1.0.18", True)])
+        with self.assertRaises(SystemExit):
+            pages.catalogue_releases([release("monkey-v1.0.5", False)])
 
 
 def packaged(version, firmware_name, meta_extra):
@@ -73,8 +92,10 @@ class Packaging(unittest.TestCase):
                                    "edition_label": "JL1 Chat Edition (stable test)"})
         self.assertEqual(entry["edition"], "jl1")
         self.assertEqual(entry["channel"], "stable-test")
-        self.assertEqual(entry["firmware"]["url"], "./releases/jl1/MonkeyTalkie950Pro-JL1-v1.0.14-Ferrite-v0.9.18.ffw")
-        self.assertIn("releases/jl1/release-metadata.json", written)
+        self.assertEqual(entry["version"], "1.0.14")
+        self.assertFalse(entry["default"])
+        self.assertEqual(entry["firmware"]["url"], "./releases/jl1/v1.0.14/MonkeyTalkie950Pro-JL1-v1.0.14-Ferrite-v0.9.18.ffw")
+        self.assertIn("releases/jl1/v1.0.14/release-metadata.json", written)
 
     def test_legacy_metadata_without_edition_fields_is_refused(self):
         with self.assertRaises(SystemExit):
@@ -86,9 +107,9 @@ class Packaging(unittest.TestCase):
                      {"edition": "stable", "channel": "stable"})
 
 
-class Jl1OnlyCatalogue(unittest.TestCase):
-    """Main packages only the newest JL1 Chat Edition prerelease: no pinned
-    stable build, no v1.0.5, no older JL1 version in the catalogue."""
+class PinnedCatalogue(unittest.TestCase):
+    """Main packages the pinned JL1 versions: v1.0.19 as default plus
+    v1.0.18 as a choice. No stable v1.0.5, no unlisted versions."""
 
     def _run_main(self, releases, downloads):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,39 +124,62 @@ class Jl1OnlyCatalogue(unittest.TestCase):
             written = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
             return catalogue, written
 
-    def test_main_packages_only_newest_jl1(self):
-        jl1_fw = b"jl1-ffw-bytes"
-        jl1_meta = {"format": pages.FORMAT, "edition": "jl1", "channel": "stable-test",
+    def _jl1(self, version, ferrite):
+        firmware = f"ffw-{version}".encode()
+        firmware_name = f"MonkeyTalkie950Pro-JL1-v{version}-Ferrite-v{ferrite}.ffw"
+        metadata = {"format": pages.FORMAT, "edition": "jl1", "channel": "stable-test",
                     "edition_label": "JL1 Chat Edition (stable test)",
-                    "monkey_talkie_version": "1.0.14", "ferrite_base_version": "0.9.18",
-                    "firmware": {"file": "MonkeyTalkie950Pro-JL1-v1.0.14-Ferrite-v0.9.18.ffw",
-                                 "sha256": hashlib.sha256(jl1_fw).hexdigest()}}
-        jl1_meta_bytes = json.dumps(jl1_meta).encode()
-        jl1_rel = release("monkey-jl1-v1.0.14", True)
-        jl1_rel["assets"] = [
-            {"name": "release-metadata.json", "browser_download_url": "https://example.invalid/meta",
-             "digest": "sha256:" + hashlib.sha256(jl1_meta_bytes).hexdigest()},
-            {"name": jl1_meta["firmware"]["file"], "browser_download_url": "https://example.invalid/fw",
-             "digest": "sha256:" + hashlib.sha256(jl1_fw).hexdigest()},
+                    "monkey_talkie_version": version, "ferrite_base_version": ferrite,
+                    "firmware": {"file": firmware_name,
+                                 "sha256": hashlib.sha256(firmware).hexdigest()}}
+        metadata_bytes = json.dumps(metadata).encode()
+        rel = release(f"monkey-jl1-v{version}", True)
+        rel["assets"] = [
+            {"name": "release-metadata.json",
+             "browser_download_url": f"https://example.invalid/{version}/meta",
+             "digest": "sha256:" + hashlib.sha256(metadata_bytes).hexdigest()},
+            {"name": firmware_name,
+             "browser_download_url": f"https://example.invalid/{version}/fw",
+             "digest": "sha256:" + hashlib.sha256(firmware).hexdigest()},
         ]
-        stable_rel = release("monkey-v1.0.5", False)
-        older_jl1 = release("monkey-jl1-v1.0.13", True)
-        catalogue, written = self._run_main(
-            [stable_rel, older_jl1, jl1_rel],
-            {"https://example.invalid/meta": jl1_meta_bytes,
-             "https://example.invalid/fw": jl1_fw})
-        self.assertEqual([e["edition"] for e in catalogue["editions"]], ["jl1"])
-        self.assertEqual(catalogue["release"]["tag_name"], "monkey-jl1-v1.0.14")
-        self.assertTrue(catalogue["release"]["prerelease"])
-        self.assertNotIn("1.0.5", json.dumps(catalogue))
-        self.assertNotIn("1.0.13", json.dumps(catalogue))
-        self.assertIn("jl1/MonkeyTalkie950Pro-JL1-v1.0.14-Ferrite-v0.9.18.ffw", written)
+        downloads = {f"https://example.invalid/{version}/meta": metadata_bytes,
+                     f"https://example.invalid/{version}/fw": firmware}
+        return rel, downloads
 
-    def test_main_fails_closed_without_jl1_prerelease(self):
+    def test_main_packages_v1019_default_and_v1018_choice(self):
+        rel18, dl18 = self._jl1("1.0.18", "0.9.18")
+        rel19, dl19 = self._jl1("1.0.19", "0.9.19")
+        catalogue, written = self._run_main(
+            [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.20", True), rel19, rel18],
+            {**dl18, **dl19})
+        self.assertEqual([(e["version"], e["default"], e["label"]) for e in catalogue["editions"]],
+                         [("1.0.19", True, "JL1 Chat Edition v1.0.19 (default, Ferrite 0.9.19)"),
+                          ("1.0.18", False, "JL1 Chat Edition v1.0.18 (previous)")])
+        # Top-level fields mirror the default for older cached pages.
+        self.assertEqual(catalogue["release"]["tag_name"], "monkey-jl1-v1.0.19")
+        self.assertEqual(catalogue["default_tag"], "monkey-jl1-v1.0.19")
+        self.assertTrue(catalogue["default"])
+        self.assertNotIn("1.0.5", json.dumps(catalogue))
+        self.assertNotIn("1.0.20", json.dumps(catalogue))
+        self.assertIn("jl1/v1.0.18/MonkeyTalkie950Pro-JL1-v1.0.18-Ferrite-v0.9.18.ffw", written)
+        self.assertIn("jl1/v1.0.18/release-metadata.json", written)
+        self.assertIn("jl1/v1.0.19/MonkeyTalkie950Pro-JL1-v1.0.19-Ferrite-v0.9.19.ffw", written)
+        self.assertIn("jl1/v1.0.19/release-metadata.json", written)
+
+    def test_main_without_v1018_packages_only_default(self):
+        rel19, dl19 = self._jl1("1.0.19", "0.9.19")
+        catalogue, written = self._run_main([rel19], dl19)
+        self.assertEqual([(e["version"], e["default"]) for e in catalogue["editions"]],
+                         [("1.0.19", True)])
+        self.assertEqual(catalogue["default_tag"], "monkey-jl1-v1.0.19")
+        self.assertIn("jl1/v1.0.19/release-metadata.json", written)
+
+    def test_main_fails_closed_without_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "releases"
             downloads = {f"{pages.API}?per_page=100":
-                         json.dumps([release("monkey-v1.0.5", False)]).encode()}
+                         json.dumps([release("monkey-v1.0.5", False),
+                                     release("monkey-jl1-v1.0.18", True)]).encode()}
             with mock.patch.object(pages, "OUT", out), \
                     mock.patch.object(pages, "get_bytes", side_effect=lambda url: downloads[url]), \
                     mock.patch.object(sys, "argv", ["prepare_pages_release.py"]):

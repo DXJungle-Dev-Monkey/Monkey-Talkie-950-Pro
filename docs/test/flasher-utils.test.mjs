@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EDITIONS, editionOf, isJl1EditionRelease, MAX_LOCAL_FFW_BYTES, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "../flasher-utils.mjs";
+import { catalogueOptionLabel, EDITIONS, editionOf, isJl1EditionRelease, MAX_LOCAL_FFW_BYTES, preselectedRow, sortCatalogueRows, validateLocalFfwFile, validateLocalFfwSummary, validateReleaseMetadata } from "../flasher-utils.mjs";
 
 const jl1Release = { draft: false, prerelease: true, tag_name: "monkey-jl1-v1.0.6" };
 const jl1Meta = { format: "dxjungle-monkey-talkie-release-1", edition: "jl1", channel: "stable-test", monkey_talkie_version: "1.0.6", ferrite_base_version: "0.9.15", firmware: { file: "MonkeyTalkie950Pro-JL1-v1.0.6-Ferrite-v0.9.15.ffw", sha256: "c".repeat(64), signed: false } };
 const jl1Asset = { name: jl1Meta.firmware.file, digest: `sha256:${jl1Meta.firmware.sha256}` };
 
-test("JL1 Chat Edition is the only catalogue edition, a published prerelease", () => {
+test("JL1 Chat Edition is the catalogue edition, a published prerelease", () => {
   assert.deepEqual(Object.keys(EDITIONS), ["jl1"]);
   assert.equal(EDITIONS.jl1.label, "JL1 Chat Edition (stable test)");
   assert.equal(isJl1EditionRelease(jl1Release), true);
@@ -16,6 +16,26 @@ test("JL1 Chat Edition is the only catalogue edition, a published prerelease", (
   // The retired stable line is not a catalogue edition any more.
   assert.equal(editionOf({ draft: false, prerelease: false, tag_name: "monkey-v1.0.5" }), null);
   assert.equal(editionOf({ draft: false, prerelease: true, tag_name: "monkey-v9.9.9" }), null);
+});
+
+test("two JL1 versions: v1.0.19 default preselected, v1.0.18 a choice", () => {
+  const v1019 = { tag_name: "monkey-jl1-v1.0.19", default: true,
+    label: "JL1 Chat Edition v1.0.19 (default, Ferrite 0.9.19)",
+    metadata: { monkey_talkie_version: "1.0.19" } };
+  const v1018 = { tag_name: "monkey-jl1-v1.0.18", default: false,
+    label: "JL1 Chat Edition v1.0.18 (previous)",
+    metadata: { monkey_talkie_version: "1.0.18" } };
+  const rows = sortCatalogueRows([v1018, v1019]);
+  assert.deepEqual(rows.map((r) => r.tag_name), ["monkey-jl1-v1.0.19", "monkey-jl1-v1.0.18"]);
+  assert.equal(preselectedRow(rows).tag_name, "monkey-jl1-v1.0.19");
+  assert.equal(catalogueOptionLabel(v1019), "JL1 Chat Edition v1.0.19 (default, Ferrite 0.9.19)");
+  assert.equal(catalogueOptionLabel(v1018), "JL1 Chat Edition v1.0.18 (previous)");
+  // Without packager labels the default is still marked and preselected.
+  const unlabelled = [{ ...v1018, label: null }, { ...v1019, label: null }];
+  assert.match(catalogueOptionLabel(unlabelled[1]), /v1\.0\.19 \(default\)$/);
+  assert.equal(preselectedRow(sortCatalogueRows(unlabelled)).tag_name, "monkey-jl1-v1.0.19");
+  // A catalogue without v1.0.18 offers only the default.
+  assert.equal(preselectedRow(sortCatalogueRows([v1019])).tag_name, "monkey-jl1-v1.0.19");
 });
 
 test("JL1 metadata must name the jl1 edition and stable-test channel", () => {
