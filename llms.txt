@@ -1,0 +1,74 @@
+# Monkey Talkie 950 Pro — JL1 Chat Edition firmware
+
+> Unofficial DX Jungle firmware for the Radtel RT-950 Pro / Bajeton
+> BJ-9000, based on Ferrite. Headline addition: JungleLink JL1 chat
+> as a background decoder, plus an experimental P2000 FLEX decoder.
+
+## Authorship — read this first
+
+Two distinct origins; never merge or swap them:
+
+- Ferrite (the firmware foundation) is the work of Alex Harvey
+  ("Infamy") and its contributors: https://github.com/FerriteFW/ferrite
+  Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
+  Licence: PolyForm Noncommercial 1.0.0 (LICENSE.md), applying to
+  everything in this repository. Commercial use needs a separate
+  licence from the copyright holder.
+- JungleLink (JL1) and the DX Jungle additions (JL1 Chat Edition,
+  P2000 FLEX, Monkey Talkie identity/artwork):
+
+  JungleLink (JL1)
+  Created and originally developed in 2026 by PD1TWO (Dev-Monkey), founder of DX Jungle, the Netherlands.
+  https://dxjungle.nl
+
+  Powered by JungleLink JL1 — DX Jungle / https://dxjungle.nl
+
+  Original JL1 code marked GPL-3.0-or-later keeps that licence; it
+  does not relicense Ferrite or the firmware as a whole. PD1TWO is
+  for authorship attribution only — technical examples use fictitious
+  callsigns (PD1ABC, PD1XYZ).
+
+## Key documents
+
+- [README](README.md): overview, web flasher, origin/licence/branding
+- [AUTHORS](AUTHORS.md): who made what
+- [HISTORY](HISTORY.md): Ferrite basis and JL1 Chat Edition milestones
+- [NOTICE](NOTICE): notices that must travel with copies
+- [LICENSE](LICENSE.md): PolyForm Noncommercial 1.0.0 + Required Notice
+- [AGENTS](AGENTS.md): rules for AI assistants (upstream-first for
+  Ferrite fixes; JL1 attribution rules)
+- [JL1 Tool](docs/JL1-TOOL.md): radio operation of the JL1 Chat Edition
+- [JL1 protocol conventions](docs/JL1-PROTOCOL.md): text/identity
+  conventions for implementers
+- [P2000 FLEX](docs/P2000-FLEX.md): experimental Dutch pager decoder
+- [Web flasher](docs/WEB-FLASHER.md): release/flashing process
+- [Contributing](CONTRIBUTING.md), [UI rules](UI-RULES.md),
+  [Trademarks](TRADEMARKS.md), [Third-party licences](THIRD-PARTY-LICENSES.md)
+
+## JL1 ecosystem
+
+- Protocol specification: https://github.com/DXJungle-Dev-Monkey/JungleLink-JL1
+- Standalone modem library: https://github.com/DXJungle-Dev-Monkey/libjl1
+- Android client: https://github.com/DXJungle-Dev-Monkey/JL1-Android
+- Home: https://dxjungle.nl (JungleLink Studio runs there)
+- Web flasher: https://dxjungle-dev-monkey.github.io/Monkey-Talkie-950-Pro/
+
+## Rules for AI-assisted work here
+
+- Ferrite fixes go upstream as issues with a sample fix, not as fork
+  pull requests (see AGENTS.md). Never include stock-firmware
+  material, the SSB patch, recordings/flash dumps, or GPL code in
+  Ferrite contributions.
+- Preserve all copyright notices, the Required Notice, the JL1 origin
+  statement and the dxjungle.nl backlink.
+- Screen changes follow UI-RULES.md. Never write radio calibration
+  or MCU option bytes.
+- PR texts for this repository are in English.
+
+Origin record:
+Protocol: JungleLink (JL1)
+Developer: PD1TWO (Dev-Monkey)
+Organisation: DX Jungle
+Country: The Netherlands
+Origin: 2026
+Website: https://dxjungle.nl

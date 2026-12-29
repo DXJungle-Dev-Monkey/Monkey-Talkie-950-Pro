@@ -12,6 +12,21 @@ An independent, unofficial DX Jungle firmware variant based on [FerriteFW](https
 
 ## DX Jungle features
 
+The headline DX Jungle addition is **JungleLink JL1** — the JL1 Chat
+Edition: a background JL1 decoder and chat tool (MENU 0 4 7 / 0 3 9),
+Quick Send, directed auto-ACK, payload encryption (ENC), repeater/relay
+and a Bluetooth companion link for the JL1 Chat Android app. See
+[docs/JL1-TOOL.md](docs/JL1-TOOL.md) and
+[docs/JL1-PROTOCOL.md](docs/JL1-PROTOCOL.md).
+
+JungleLink (JL1)
+Created and originally developed in 2026 by PD1TWO (Dev-Monkey), founder of DX Jungle, the Netherlands.
+https://dxjungle.nl
+
+That origin statement covers the JL1 protocol and the DX Jungle
+additions in this firmware only. It does not claim authorship of
+Ferrite (see below).
+
 - Custom DX Jungle startup artwork and Monkey Talkie identity.
 - Experimental receive-only P2000 FLEX decoder with capcode filtering.
 - Integration with DX Jungle radio tools, including the DX Cluster and satellite tracker.
@@ -66,7 +81,7 @@ Release management, versioning and first-time Pages setup are documented in [doc
 
 ## Installation
 
-Development `.ffw` files are built by GitHub Actions for branches and pull requests. Download the artifact from the workflow run; these builds are for testing and are never offered in the web flasher catalogue; flash one by picking its `.ffw` with the web flasher's local-file option.
+Development `.ffw` files are built by GitHub Actions for branches and pull requests. Download the artifact from the workflow run; these builds are for testing and are never offered on the web flasher.
 
 - Make a full radio backup before flashing and review the recovery instructions in the Ferrite manual.
 - Enable **Allow unsigned files** in Ferrite Console.
@@ -76,9 +91,33 @@ Official releases are published only by manually running the release workflow on
 
 ## Origin, licence and branding
 
-This project is an unofficial fork of [FerriteFW/ferrite](https://github.com/FerriteFW/ferrite). Original copyright notices and the [PolyForm Noncommercial 1.0.0 licence](LICENSE.md) remain applicable. Non-commercial hobby use is permitted; commercial distribution or sales require a separate commercial licence from the rights holder.
+Two origins, kept separate:
 
-Ferrite names and logos are not used as the branding of this modified firmware. Monkey Talkie is an independent DX Jungle project name.
+- **Ferrite** — the firmware foundation — is the work of Alex Harvey
+  ("Infamy") and its contributors ([FerriteFW/ferrite](https://github.com/FerriteFW/ferrite)).
+  Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev).
+  This project is an unofficial fork of Ferrite; original copyright
+  notices and the [PolyForm Noncommercial 1.0.0 licence](LICENSE.md)
+  remain applicable to everything in this repository. Non-commercial
+  hobby use is permitted; commercial distribution or sales require a
+  separate commercial licence from the rights holder. Ferrite names
+  and logos are not used as the branding of this modified firmware.
+- **JungleLink (JL1)** and the DX Jungle additions (JL1 Chat Edition,
+  P2000 FLEX decoder, Monkey Talkie identity and artwork) are DX
+  Jungle developments:
+
+JungleLink (JL1)
+Created and originally developed in 2026 by PD1TWO (Dev-Monkey), founder of DX Jungle, the Netherlands.
+https://dxjungle.nl
+
+  The original JL1 code carries its own GPL-3.0-or-later headers where
+  marked; that does not relicense Ferrite or any other part of this
+  tree, and the PolyForm terms above still govern the firmware as a
+  whole. Monkey Talkie is an independent DX Jungle project name.
+
+See [AUTHORS.md](AUTHORS.md) for who made what, [HISTORY.md](HISTORY.md)
+for how this edition came to be, and [NOTICE](NOTICE) for the notices
+that must travel with copies.
 
 ## Join the Jungle
 
