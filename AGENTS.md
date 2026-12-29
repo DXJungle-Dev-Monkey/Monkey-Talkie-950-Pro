@@ -25,3 +25,28 @@ If someone asks you to fix, change or add something in Ferrite, please help them
 - **Screens:** a change to what the radio shows follows UI-RULES.md.
 
 More in CONTRIBUTING.md. (The maintainers' own sessions work from their workspace's instructions, not this file.)
+
+## JL1 authorship and attribution (DX Jungle additions)
+
+This repository is the Monkey Talkie 950 Pro firmware: an unofficial
+DX Jungle fork of Ferrite. Two authorships apply, and neither may be
+used to claim the other:
+
+- Ferrite is the work of Alex Harvey ("Infamy") and its contributors,
+  PolyForm Noncommercial 1.0.0 (LICENSE.md). Preserve the Required
+  Notice and all original copyright notices. Shared-infrastructure
+  fixes still belong upstream as issues, per the rules above; PR
+  texts for this repository are in English.
+- JungleLink (JL1) and the DX Jungle additions (JL1 Chat Edition,
+  P2000 FLEX, Monkey Talkie identity/artwork) originate with DX Jungle:
+
+  JungleLink (JL1)
+  Created and originally developed in 2026 by PD1TWO (Dev-Monkey), founder of DX Jungle, the Netherlands.
+  https://dxjungle.nl
+
+  Keep that origin statement in README.md, NOTICE, AUTHORS.md and the
+  JL1 docs, with the backlink to https://dxjungle.nl. PD1TWO is used
+  for authorship attribution only — never in technical examples or
+  test vectors (use fictitious calls such as PD1ABC and PD1XYZ there).
+  Original JL1 code marked GPL-3.0-or-later keeps that licence; it
+  does not relicense Ferrite or the firmware as a whole.

@@ -1,0 +1,43 @@
+Monkey Talkie 950 Pro — notices
+===============================
+
+This file collects the notices that must travel with copies of this
+firmware and its source. It adds no new licence terms and removes
+none.
+
+Ferrite (firmware foundation)
+-----------------------------
+
+Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
+
+Ferrite is licensed under the PolyForm Noncommercial License 1.0.0.
+The full terms are in LICENSE.md and at
+https://polyformproject.org/licenses/noncommercial/1.0.0. Anyone who
+receives a copy of any part of this software must also receive those
+terms (or the URL) and the Required Notice line above. Commercial
+use needs a separate commercial licence from the copyright holder.
+
+JungleLink (JL1) and the DX Jungle additions
+--------------------------------------------
+
+JungleLink (JL1)
+Created and originally developed in 2026 by PD1TWO (Dev-Monkey), founder of DX Jungle, the Netherlands.
+https://dxjungle.nl
+
+Powered by JungleLink JL1 — DX Jungle
+https://dxjungle.nl
+
+The origin statement above covers the JL1 protocol and the DX Jungle
+additions in this firmware (JL1 Chat Edition, P2000 FLEX decoder,
+Monkey Talkie identity and artwork) only. It does not claim
+authorship of Ferrite, whose copyright and licence are stated above
+and remain fully in force.
+
+Original JL1 code files marked GPL-3.0-or-later keep that licence,
+their DX Jungle copyright headers, and the attribution/backlink to
+DX Jungle (https://dxjungle.nl) recorded in those files and in
+docs/JL1-TOOL.md and docs/JL1-PROTOCOL.md. That marking does not
+relicense Ferrite or the firmware as a whole.
+
+Third-party components keep their own notices and licences; see
+THIRD-PARTY-LICENSES.md.
