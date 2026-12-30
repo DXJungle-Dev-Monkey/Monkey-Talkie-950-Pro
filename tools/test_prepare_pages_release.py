@@ -3,8 +3,8 @@
 `python3 -m unittest tools/test_prepare_pages_release.py`.
 
 The catalogue offers the JL1 Chat Edition prereleases pinned in
-JL1_CATALOGUE (edition jl1, channel stable-test): v1.0.20 preselected as
-default plus v1.0.19 as an extra choice. A pinned non-default version
+JL1_CATALOGUE (edition jl1, channel stable-test): v1.0.21 preselected as
+default plus v1.0.20 as an extra choice. A pinned non-default version
 that is not published yet is left out; unlisted newer prereleases are
 ignored. The old pinned stable build (v1.0.5) is out of the choice; a
 stable monkey-vX.Y.Z release is never packaged. Packaging verifies
@@ -37,27 +37,27 @@ class EditionSelection(unittest.TestCase):
         # The retired stable line is never a catalogue candidate.
         self.assertIsNone(pages.check_release(release("monkey-v1.0.5", False), "jl1"))
 
-    def test_catalogue_pins_v1020_default_and_v1019_choice(self):
+    def test_catalogue_pins_v1021_default_and_v1020_choice(self):
         self.assertEqual([(item["version"], item["default"]) for item in pages.JL1_CATALOGUE],
-                         [("1.0.20", True), ("1.0.19", False)])
-        releases = [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.18", True),
-                    release("monkey-jl1-v1.0.20", True), release("monkey-jl1-v1.0.19", True),
-                    release("monkey-jl1-v1.0.21", True)]
+                         [("1.0.21", True), ("1.0.20", False)])
+        releases = [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.19", True),
+                    release("monkey-jl1-v1.0.21", True), release("monkey-jl1-v1.0.20", True),
+                    release("monkey-jl1-v1.0.22", True)]
         selected = pages.catalogue_releases(releases)
         # Catalogue order, default first; older and unlisted newer ignored.
         self.assertEqual([(item["version"], rel["tag_name"]) for item, rel in selected],
-                         [("1.0.20", "monkey-jl1-v1.0.20"), ("1.0.19", "monkey-jl1-v1.0.19")])
+                         [("1.0.21", "monkey-jl1-v1.0.21"), ("1.0.20", "monkey-jl1-v1.0.20")])
 
-    def test_missing_v1019_is_skipped_not_fatal(self):
-        for releases in ([release("monkey-jl1-v1.0.20", True)],
-                         [release("monkey-jl1-v1.0.20", True),
-                          release("monkey-jl1-v1.0.19", True, draft=True)]):
+    def test_missing_v1020_is_skipped_not_fatal(self):
+        for releases in ([release("monkey-jl1-v1.0.21", True)],
+                         [release("monkey-jl1-v1.0.21", True),
+                          release("monkey-jl1-v1.0.20", True, draft=True)]):
             selected = pages.catalogue_releases(releases)
-            self.assertEqual([item["version"] for item, _ in selected], ["1.0.20"])
+            self.assertEqual([item["version"] for item, _ in selected], ["1.0.21"])
 
     def test_missing_default_fails_closed(self):
         with self.assertRaises(SystemExit):
-            pages.catalogue_releases([release("monkey-jl1-v1.0.19", True)])
+            pages.catalogue_releases([release("monkey-jl1-v1.0.20", True)])
         with self.assertRaises(SystemExit):
             pages.catalogue_releases([release("monkey-v1.0.5", False)])
 
@@ -108,8 +108,8 @@ class Packaging(unittest.TestCase):
 
 
 class PinnedCatalogue(unittest.TestCase):
-    """Main packages the pinned JL1 versions: v1.0.20 as default plus
-    v1.0.19 as a choice. No stable v1.0.5, no unlisted versions."""
+    """Main packages the pinned JL1 versions: v1.0.21 as default plus
+    v1.0.20 as a choice. No stable v1.0.5, no unlisted versions."""
 
     def _run_main(self, releases, downloads):
         with tempfile.TemporaryDirectory() as tmp:
@@ -146,40 +146,40 @@ class PinnedCatalogue(unittest.TestCase):
                      f"https://example.invalid/{version}/fw": firmware}
         return rel, downloads
 
-    def test_main_packages_v1020_default_and_v1019_choice(self):
-        rel18, dl18 = self._jl1("1.0.19", "0.9.19")
-        rel19, dl19 = self._jl1("1.0.20", "0.9.19")
+    def test_main_packages_v1021_default_and_v1020_choice(self):
+        rel20, dl20 = self._jl1("1.0.20", "0.9.19")
+        rel21, dl21 = self._jl1("1.0.21", "0.9.20")
         catalogue, written = self._run_main(
-            [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.21", True), rel19, rel18],
-            {**dl18, **dl19})
+            [release("monkey-v1.0.5", False), release("monkey-jl1-v1.0.22", True), rel21, rel20],
+            {**dl20, **dl21})
         self.assertEqual([(e["version"], e["default"], e["label"]) for e in catalogue["editions"]],
-                         [("1.0.20", True, "JL1 Chat Edition v1.0.20 (default, Ferrite 0.9.19)"),
-                          ("1.0.19", False, "JL1 Chat Edition v1.0.19 (previous)")])
+                         [("1.0.21", True, "JL1 Chat Edition v1.0.21 (default, Ferrite 0.9.20)"),
+                          ("1.0.20", False, "JL1 Chat Edition v1.0.20 (previous)")])
         # Top-level fields mirror the default for older cached pages.
-        self.assertEqual(catalogue["release"]["tag_name"], "monkey-jl1-v1.0.20")
-        self.assertEqual(catalogue["default_tag"], "monkey-jl1-v1.0.20")
+        self.assertEqual(catalogue["release"]["tag_name"], "monkey-jl1-v1.0.21")
+        self.assertEqual(catalogue["default_tag"], "monkey-jl1-v1.0.21")
         self.assertTrue(catalogue["default"])
         self.assertNotIn("1.0.5", json.dumps(catalogue))
-        self.assertNotIn("1.0.21", json.dumps(catalogue))
-        self.assertIn("jl1/v1.0.19/MonkeyTalkie950Pro-JL1-v1.0.19-Ferrite-v0.9.19.ffw", written)
-        self.assertIn("jl1/v1.0.19/release-metadata.json", written)
+        self.assertNotIn("1.0.22", json.dumps(catalogue))
         self.assertIn("jl1/v1.0.20/MonkeyTalkie950Pro-JL1-v1.0.20-Ferrite-v0.9.19.ffw", written)
         self.assertIn("jl1/v1.0.20/release-metadata.json", written)
+        self.assertIn("jl1/v1.0.21/MonkeyTalkie950Pro-JL1-v1.0.21-Ferrite-v0.9.20.ffw", written)
+        self.assertIn("jl1/v1.0.21/release-metadata.json", written)
 
-    def test_main_without_v1019_packages_only_default(self):
-        rel19, dl19 = self._jl1("1.0.20", "0.9.19")
-        catalogue, written = self._run_main([rel19], dl19)
+    def test_main_without_v1020_packages_only_default(self):
+        rel21, dl21 = self._jl1("1.0.21", "0.9.20")
+        catalogue, written = self._run_main([rel21], dl21)
         self.assertEqual([(e["version"], e["default"]) for e in catalogue["editions"]],
-                         [("1.0.20", True)])
-        self.assertEqual(catalogue["default_tag"], "monkey-jl1-v1.0.20")
-        self.assertIn("jl1/v1.0.20/release-metadata.json", written)
+                         [("1.0.21", True)])
+        self.assertEqual(catalogue["default_tag"], "monkey-jl1-v1.0.21")
+        self.assertIn("jl1/v1.0.21/release-metadata.json", written)
 
     def test_main_fails_closed_without_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "releases"
             downloads = {f"{pages.API}?per_page=100":
                          json.dumps([release("monkey-v1.0.5", False),
-                                     release("monkey-jl1-v1.0.19", True)]).encode()}
+                                     release("monkey-jl1-v1.0.20", True)]).encode()}
             with mock.patch.object(pages, "OUT", out), \
                     mock.patch.object(pages, "get_bytes", side_effect=lambda url: downloads[url]), \
                     mock.patch.object(sys, "argv", ["prepare_pages_release.py"]):
