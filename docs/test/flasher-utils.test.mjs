@@ -18,24 +18,24 @@ test("JL1 Chat Edition is the catalogue edition, a published prerelease", () => 
   assert.equal(editionOf({ draft: false, prerelease: true, tag_name: "monkey-v9.9.9" }), null);
 });
 
-test("two JL1 versions: v1.0.22 default preselected, v1.0.21 a choice", () => {
-  const v1022 = { tag_name: "monkey-jl1-v1.0.22", default: true,
-    label: "JL1 Chat Edition v1.0.22 (default, Ferrite 0.9.20)",
+test("two JL1 versions: v1.0.24 default preselected, v1.0.22 a choice", () => {
+  const v1024 = { tag_name: "monkey-jl1-v1.0.24", default: true,
+    label: "JL1 Chat Edition v1.0.24 (default, Ferrite 0.9.21)",
+    metadata: { monkey_talkie_version: "1.0.24" } };
+  const v1022 = { tag_name: "monkey-jl1-v1.0.22", default: false,
+    label: "JL1 Chat Edition v1.0.22 (previous)",
     metadata: { monkey_talkie_version: "1.0.22" } };
-  const v1021 = { tag_name: "monkey-jl1-v1.0.21", default: false,
-    label: "JL1 Chat Edition v1.0.21 (previous)",
-    metadata: { monkey_talkie_version: "1.0.21" } };
-  const rows = sortCatalogueRows([v1021, v1022]);
-  assert.deepEqual(rows.map((r) => r.tag_name), ["monkey-jl1-v1.0.22", "monkey-jl1-v1.0.21"]);
-  assert.equal(preselectedRow(rows).tag_name, "monkey-jl1-v1.0.22");
-  assert.equal(catalogueOptionLabel(v1022), "JL1 Chat Edition v1.0.22 (default, Ferrite 0.9.20)");
-  assert.equal(catalogueOptionLabel(v1021), "JL1 Chat Edition v1.0.21 (previous)");
+  const rows = sortCatalogueRows([v1022, v1024]);
+  assert.deepEqual(rows.map((r) => r.tag_name), ["monkey-jl1-v1.0.24", "monkey-jl1-v1.0.22"]);
+  assert.equal(preselectedRow(rows).tag_name, "monkey-jl1-v1.0.24");
+  assert.equal(catalogueOptionLabel(v1024), "JL1 Chat Edition v1.0.24 (default, Ferrite 0.9.21)");
+  assert.equal(catalogueOptionLabel(v1022), "JL1 Chat Edition v1.0.22 (previous)");
   // Without packager labels the default is still marked and preselected.
-  const unlabelled = [{ ...v1021, label: null }, { ...v1022, label: null }];
-  assert.match(catalogueOptionLabel(unlabelled[1]), /v1\.0\.22 \(default\)$/);
-  assert.equal(preselectedRow(sortCatalogueRows(unlabelled)).tag_name, "monkey-jl1-v1.0.22");
-  // A catalogue without v1.0.21 offers only the default.
-  assert.equal(preselectedRow(sortCatalogueRows([v1022])).tag_name, "monkey-jl1-v1.0.22");
+  const unlabelled = [{ ...v1022, label: null }, { ...v1024, label: null }];
+  assert.match(catalogueOptionLabel(unlabelled[1]), /v1\.0\.24 \(default\)$/);
+  assert.equal(preselectedRow(sortCatalogueRows(unlabelled)).tag_name, "monkey-jl1-v1.0.24");
+  // A catalogue without v1.0.22 offers only the default.
+  assert.equal(preselectedRow(sortCatalogueRows([v1024])).tag_name, "monkey-jl1-v1.0.24");
 });
 
 test("JL1 metadata must name the jl1 edition and stable-test channel", () => {
