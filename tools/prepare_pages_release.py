@@ -43,8 +43,8 @@ EDITIONS = {
 # once its monkey-jl1-vX.Y.Z prerelease is published with verified assets,
 # and move "default" only as a deliberate decision.
 JL1_CATALOGUE = (
-    {"version": "1.0.22", "default": True, "label": "JL1 Chat Edition v1.0.22 (default, Ferrite 0.9.20)"},
-    {"version": "1.0.21", "default": False, "label": "JL1 Chat Edition v1.0.21 (previous)"},
+    {"version": "1.0.24", "default": True, "label": "JL1 Chat Edition v1.0.24 (default, Ferrite 0.9.21)"},
+    {"version": "1.0.22", "default": False, "label": "JL1 Chat Edition v1.0.22 (previous)"},
 )
 
 
