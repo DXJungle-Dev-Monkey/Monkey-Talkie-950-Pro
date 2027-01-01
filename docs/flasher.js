@@ -68,7 +68,7 @@ async function loadReleases() {
   try {
     // GitHub release downloads lack reliable CORS headers. Pages packages the
     // pinned JL1 Chat Edition stable test prereleases at build time and
-    // serves them from this origin; the entry marked default (v1.0.22) is
+    // serves them from this origin; the entry marked default (v1.0.24) is
     // preselected and older pinned versions are explicit extra choices.
     const catalog = await jsonResponse("./releases/latest.json");
     const entries = Array.isArray(catalog?.editions) && catalog.editions.length ? catalog.editions
